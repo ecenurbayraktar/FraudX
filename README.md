@@ -58,3 +58,18 @@ Under active development.
 ## Disclaimer
 
 FraudX is an educational and portfolio project. It is not connected to any real banking system and is not intended for production financial decision-making.
+
+## Dataset and Usage Restrictions
+
+FraudX uses the IEEE-CIS Fraud Detection dataset provided through Kaggle by IEEE-CIS and Vesta Corporation.
+
+This project is developed for educational, research, and non-commercial portfolio purposes.
+
+The dataset is subject to the original Kaggle competition rules. Raw data, processed transaction-level data, and restricted data artifacts are not distributed through this repository.
+
+Users must independently accept the competition rules and obtain the dataset directly from Kaggle.
+
+- Dataset: https://www.kaggle.com/competitions/ieee-fraud-detection/data
+- Competition Rules: https://www.kaggle.com/competitions/ieee-fraud-detection/rules
+
+Any license applied to the FraudX source code does not grant rights to redistribute or commercially use the original competition dataset.

@@ -252,3 +252,45 @@ dist/
 
 # Keep empty directories
 !**/.gitkeep
+
+# Restricted competition data
+data/raw/*
+data/interim/*
+data/processed/*
+
+# Generated analysis reports
+reports/data_quality/*
+reports/eda/*
+reports/figures/*
+reports/metrics/*
+
+# Trained model artifacts
+artifacts/*
+*.joblib
+*.pkl
+*.parquet
+*.csv
+
+# Database exports
+*.dump
+*.sqlite
+*.db
+
+# Credentials
+.env
+kaggle.json
+
+# Preserve empty directories
+!**/.gitkeep
+
+# Restricted data formats
+*.csv
+*.parquet
+*.pkl
+*.joblib
+*.dump
+*.db
+*.sqlite
+
+# Preserve directory structure
+!**/.gitkeep
