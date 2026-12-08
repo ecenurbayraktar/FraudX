@@ -221,3 +221,34 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Secrets
+.env
+kaggle.json
+
+# Datasets
+data/raw/*
+data/interim/*
+data/processed/*
+
+# Machine Learning artifacts
+artifacts/*
+*.joblib
+*.pkl
+
+# Frontend
+node_modules/
+dist/
+
+# IDE
+.vscode/
+.idea/
+
+# Keep empty directories
+!**/.gitkeep
