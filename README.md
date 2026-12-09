@@ -4,7 +4,7 @@
 
 FraudX is an educational, end-to-end financial transaction analytics and fraud detection project combining data engineering, data warehousing, machine learning and business intelligence.
 
-**Current milestone:** Exploratory data analysis completed; ETL implementation prepared, awaiting full dataset execution.
+**Current milestone:** ETL pipeline completed and validated locally; PostgreSQL data warehouse is the next milestone.
 
 ## System architecture
 
@@ -23,11 +23,11 @@ flowchart LR
     classDef current fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
     classDef planned fill:#f1f5f9,stroke:#64748b,color:#334155
     class A,B done
-    class C,D current
+    class C,D done
     class E,F,G,H,I planned
 ```
 
-Green: completed milestone. Blue: current implementation, pending integration validation. Gray and dashed arrows: planned components.
+Green: completed milestone. Gray and dashed arrows: planned components.
 
 ## Development roadmap
 
@@ -36,7 +36,7 @@ Green: completed milestone. Blue: current implementation, pending integration va
 | 01 — Project setup | Completed | Repository, Python environment, dependency file |
 | 02 — Data understanding | Completed | `notebooks/01_data_understanding.ipynb` |
 | 03 — Exploratory data analysis | Completed | `notebooks/02_eda.ipynb` |
-| 04 — ETL pipeline | In progress | Modular Python pipeline and tests |
+| 04 — ETL pipeline | Completed | Modular Python pipeline and tests |
 | 05 — Data warehouse | Planned | PostgreSQL star schema and SQL analytics |
 | 06 — Feature engineering | Planned | Leakage-aware feature pipeline |
 | 07 — Machine learning | Planned | Baselines and tree-based classifiers |
@@ -115,7 +115,7 @@ flowchart TD
 
 ## 04 — ETL pipeline
 
-**Status: implementation prepared; full dataset run pending.** The ETL package separates extraction, transformation, validation and loading into reusable modules. Train and test are processed separately in configurable 50,000-row chunks, with identity data loaded per split.
+**Status: completed and validated locally on the full dataset.** The ETL package separates extraction, transformation, validation and loading into reusable modules. Train and test are processed separately in configurable 50,000-row chunks, with identity data loaded per split.
 
 ```mermaid
 flowchart TD
@@ -174,6 +174,10 @@ sequenceDiagram
 
 Missing values are preserved; numeric features retain float64 precision where applicable. The pipeline stages outputs before replacing the previous dataset. PostgreSQL loading is deliberately deferred to the next milestone.
 
+### Validation results
+
+The full training and test datasets were processed successfully. Parquet row counts matched the source transaction counts for both splits, identity coverage was preserved, and the training fraud count remained unchanged. All five ETL unit tests passed (join, duplicate detection, target validation, identity headers and normalization). Generated datasets and quality reports remain local and are excluded from Git. These checks do not constitute exhaustive integration or model validation.
+
 ## 05–12 — Planned development
 
 The next milestone is a PostgreSQL warehouse with transaction facts and dimensions. Feature engineering will use temporal splits and training-only fitted transformations. Model evaluation will prioritize average precision, recall, precision and threshold trade-offs. Versioned risk scores and alerts will feed a FastAPI service and React dashboard. Public demos will use synthetic data. Detailed ER, model and API diagrams will be added as these components are implemented.
@@ -198,7 +202,7 @@ py -3.11 -m venv .venv
 python -m pip install -r requirements.txt
 ```
 
-Accept the Kaggle competition rules, download the five CSV files and place them in `data/raw/`. Run the notebooks in order. Once the ETL package is installed in the repository, run:
+Accept the Kaggle competition rules, download the five CSV files and place them in `data/raw/`. Run the notebooks in order. To execute the ETL pipeline, run:
 
 ```powershell
 python -m pip install pytest pyarrow

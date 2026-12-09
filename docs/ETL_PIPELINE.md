@@ -1,0 +1,3 @@
+# FraudX ETL
+Run from the repository root: `python -m pytest tests/test_etl.py`, then `python -m src.etl.pipeline`.
+Requires pandas, pyarrow and pytest. Raw IEEE-CIS files must be obtained independently from Kaggle. Outputs are local only. Each split is processed in 50,000-row chunks; identity is loaded separately. Missing values are retained, no target-derived features are created, and numeric precision is preserved. Output partitions live under data/processed/etl/train and test. The manifest records row counts and identity coverage. A successful rerun replaces the previous dataset; do not run concurrently. This stage does not load PostgreSQL. Real dataset execution is required to validate schema assumptions.

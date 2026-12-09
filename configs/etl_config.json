@@ -1,0 +1,1 @@
+{"chunk_size":50000,"raw_dir":"data/raw","output_dir":"data/processed/etl","report_dir":"reports/data_quality","expected_rows":{"train":590540,"test":506691},"expected_identity_rows":{"train":144233,"test":141907}}
