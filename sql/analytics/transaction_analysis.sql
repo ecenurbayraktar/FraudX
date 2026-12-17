@@ -1,0 +1,1 @@
+CREATE OR REPLACE VIEW analytics.daily_transactions AS SELECT f.dataset_split,t.relative_day,count(*) AS transactions,sum(f.is_fraud) AS fraud_count,avg(f.is_fraud::numeric) AS fraud_rate FROM dw.fact_transaction f JOIN dw.dim_relative_time t USING(relative_time_key) GROUP BY 1,2;

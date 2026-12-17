@@ -1,0 +1,7 @@
+INSERT INTO dw.fact_transaction (transaction_id,dataset_split,transaction_dt,transaction_amt,is_fraud,has_identity,addr1,addr2,relative_time_key,product_key,card_profile_key,device_key,payer_email_key,recipient_email_key) SELECT s."TransactionID",s.dataset_split,s."TransactionDT",s."TransactionAmt",s."isFraud",s."has_identity",s."addr1",s."addr2",d_relative_time.relative_time_key,d_product.product_key,d_card_profile.card_profile_key,d_device.device_key,payer.email_domain_key,recipient.email_domain_key FROM staging.transactions s
+JOIN dw.dim_relative_time d_relative_time ON jsonb_build_array(d_relative_time.relative_day, d_relative_time.relative_hour) = jsonb_build_array(s."TransactionDT" / 86400, (s."TransactionDT" / 3600 % 24)::integer)
+JOIN dw.dim_product d_product ON jsonb_build_array(d_product.product_cd) = jsonb_build_array(s."ProductCD")
+JOIN dw.dim_card_profile d_card_profile ON jsonb_build_array(d_card_profile.card1, d_card_profile.card2, d_card_profile.card3, d_card_profile.card4, d_card_profile.card5, d_card_profile.card6) = jsonb_build_array(s."card1", s."card2", s."card3", s."card4", s."card5", s."card6")
+JOIN dw.dim_device d_device ON jsonb_build_array(d_device.device_type, d_device.device_info) = jsonb_build_array(s."DeviceType", s."DeviceInfo")
+JOIN dw.dim_email_domain payer ON jsonb_build_array(payer.email_domain) = jsonb_build_array(s."P_emaildomain")
+JOIN dw.dim_email_domain recipient ON jsonb_build_array(recipient.email_domain) = jsonb_build_array(s."R_emaildomain");

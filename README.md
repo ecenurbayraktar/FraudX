@@ -4,7 +4,7 @@
 
 FraudX is an educational, end-to-end financial transaction analytics and fraud detection project combining data engineering, data warehousing, machine learning and business intelligence.
 
-**Current milestone:** ETL pipeline completed and validated locally; PostgreSQL data warehouse is the next milestone.
+**Current milestone:** PostgreSQL data warehouse completed and validated locally; feature engineering is the next milestone.
 
 ## System architecture
 
@@ -13,7 +13,7 @@ flowchart LR
     A[IEEE-CIS CSVs] --> B[Data understanding and EDA]
     A --> C[ETL pipeline]
     C --> D[(Parquet)]
-    D -.-> E[(PostgreSQL warehouse)]
+    D --> E[(PostgreSQL warehouse)]
     D -.-> F[Feature engineering and ML]
     F -.-> G[Risk scoring and alerts]
     G -.-> E
@@ -23,11 +23,12 @@ flowchart LR
     classDef current fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
     classDef planned fill:#f1f5f9,stroke:#64748b,color:#334155
     class A,B done
-    class C,D done
-    class E,F,G,H,I planned
+    class C,D,E done
+    class F current
+    class G,H,I planned
 ```
 
-Green: completed milestone. Gray and dashed arrows: planned components.
+Green: completed milestone. Blue: next milestone. Gray and dashed arrows: planned components.
 
 ## Development roadmap
 
@@ -37,8 +38,8 @@ Green: completed milestone. Gray and dashed arrows: planned components.
 | 02 — Data understanding | Completed | `notebooks/01_data_understanding.ipynb` |
 | 03 — Exploratory data analysis | Completed | `notebooks/02_eda.ipynb` |
 | 04 — ETL pipeline | Completed | Modular Python pipeline and tests |
-| 05 — Data warehouse | Planned | PostgreSQL star schema and SQL analytics |
-| 06 — Feature engineering | Planned | Leakage-aware feature pipeline |
+| 05 — Data warehouse | Completed | PostgreSQL star schema and SQL analytics |
+| 06 — Feature engineering | Next | Leakage-aware feature pipeline |
 | 07 — Machine learning | Planned | Baselines and tree-based classifiers |
 | 08 — Evaluation and explainability | Planned | Temporal holdout, metrics, SHAP |
 | 09 — Risk scoring | Planned | Versioned scores and alerts |
@@ -172,25 +173,67 @@ sequenceDiagram
     P-->>U: Summary or error
 ```
 
-Missing values are preserved; numeric features retain float64 precision where applicable. The pipeline stages outputs before replacing the previous dataset. PostgreSQL loading is deliberately deferred to the next milestone.
+Missing values are preserved; numeric features retain float64 precision where applicable. The pipeline stages outputs before replacing the previous dataset. PostgreSQL loading is implemented in the following milestone.
 
 ### Validation results
 
 The full training and test datasets were processed successfully. Parquet row counts matched the source transaction counts for both splits, identity coverage was preserved, and the training fraud count remained unchanged. All five ETL unit tests passed (join, duplicate detection, target validation, identity headers and normalization). Generated datasets and quality reports remain local and are excluded from Git. These checks do not constitute exhaustive integration or model validation.
 
-## 05–12 — Planned development
+## 05 — PostgreSQL data warehouse
 
-The next milestone is a PostgreSQL warehouse with transaction facts and dimensions. Feature engineering will use temporal splits and training-only fitted transformations. Model evaluation will prioritize average precision, recall, precision and threshold trade-offs. Versioned risk scores and alerts will feed a FastAPI service and React dashboard. Public demos will use synthetic data. Detailed ER, model and API diagrams will be added as these components are implemented.
+**Status: completed and validated locally.** PostgreSQL runs in Docker with persistent storage and a loopback-only port. DBeaver provides SQL exploration. The Python loader projects selected analytical columns from Parquet into staging using PostgreSQL COPY, then populates dimensions and transaction facts through SQL transformations. Full ML features remain in Parquet.
+
+```mermaid
+flowchart TD
+    A[Parquet] --> B[Python COPY loader]
+    B --> C[staging.transactions]
+    C --> D[SQL dimension loading]
+    C --> E[SQL fact loading]
+    D --> E
+    E --> F[analytics.fraud_kpis]
+    E --> G[analytics.product_risk]
+    E --> H[analytics.daily_transactions]
+    B --> L[dw.etl_run_log]
+    F --> I[DBeaver]
+    G --> I
+    H --> I
+```
+
+```mermaid
+erDiagram
+    DIM_RELATIVE_TIME ||--o{ FACT_TRANSACTION : time
+    DIM_PRODUCT ||--o{ FACT_TRANSACTION : product
+    DIM_CARD_PROFILE ||--o{ FACT_TRANSACTION : card
+    DIM_DEVICE ||--o{ FACT_TRANSACTION : device
+    DIM_EMAIL_DOMAIN ||--o{ FACT_TRANSACTION : payer
+    DIM_EMAIL_DOMAIN ||--o{ FACT_TRANSACTION : recipient
+```
+
+| Schema | Responsibility |
+|---|---|
+| `staging` | Transaction ingestion |
+| `dw` | Five dimensions, transaction fact and ETL run log |
+| `analytics` | KPI, product risk and daily transaction views |
+
+The fact grain is TransactionID. Relative time is not a calendar timestamp. Test labels remain NULL. Reloads replace staging and facts while reusing dimension keys; the loader uses a database transaction. Risk score and alert facts are deferred until scoring is implemented.
+
+### Validation results
+
+The full local load was reported successful. SQL KPI row counts and training fraud counts matched the ETL results, product risk aggregates matched the EDA results, and all expected warehouse objects were listed. The local `.env` is ignored by Git. Exhaustive integration and reload testing remain future work.
+
+## 06–12 — Planned development
+
+Feature engineering is next, using temporal splits and training-only fitted transformations. Model evaluation will prioritize average precision, recall, precision and threshold trade-offs. Versioned risk scores and alerts will feed a FastAPI service and React dashboard. Public demos will use synthetic data. Detailed model and API diagrams will be added as these components are implemented.
 
 ## Technology stack
 
 | Layer | Technologies |
 |---|---|
 | Data engineering | Python, Pandas, NumPy, PyArrow, Parquet |
-| Data warehouse (planned) | PostgreSQL, SQL, DBeaver |
+| Data warehouse | PostgreSQL 17, SQL, DBeaver, Psycopg, Docker |
 | ML (planned) | Scikit-learn, XGBoost, LightGBM, SHAP |
 | Application (planned) | FastAPI, React, TypeScript, Recharts |
-| Testing and deployment | Pytest; Docker and GitHub Actions planned |
+| Testing and deployment | Pytest, Docker; GitHub Actions planned |
 
 ## Local setup
 
@@ -211,6 +254,17 @@ python -m src.etl.pipeline
 ```
 
 Expected local outputs: `data/processed/etl/train/`, `data/processed/etl/test/`, `data/processed/etl/manifest.json` and `reports/data_quality/etl_summary.json`.
+
+### Warehouse setup
+
+Copy `.env.example` to `.env` and configure local credentials. For a fresh Docker setup, run `docker compose up -d`; if the existing `fraudx-postgres` container is already running, reuse it instead. Then run:
+
+```powershell
+python -m pytest tests/ -v
+python -m src.warehouse.load
+```
+
+Connect DBeaver to `127.0.0.1:5433`, database `fraudx_dw`, using your local credentials. See `docs/DATA_WAREHOUSE.md` for details.
 
 ## Dataset and usage restrictions
 

@@ -1,0 +1,15 @@
+services:
+  postgres:
+    image: postgres:17
+    container_name: fraudx-postgres
+    environment:
+      POSTGRES_USER: fraudx
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: fraudx_dw
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - fraudx_pgdata:/var/lib/postgresql/data
+volumes:
+  fraudx_pgdata:
+    name: fraudx_pgdata

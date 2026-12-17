@@ -1,0 +1,1 @@
+CREATE OR REPLACE VIEW analytics.fraud_kpis AS SELECT dataset_split, count(*) AS transactions, sum(is_fraud) AS fraud_count, avg(is_fraud::numeric) AS fraud_rate, sum(transaction_amt) AS total_amount FROM dw.fact_transaction GROUP BY dataset_split;

@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS dw.dim_relative_time (relative_time_key bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, relative_day bigint, relative_hour integer, UNIQUE NULLS NOT DISTINCT (relative_day, relative_hour));
+CREATE TABLE IF NOT EXISTS dw.dim_product (product_key bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, product_cd text, UNIQUE NULLS NOT DISTINCT (product_cd));
+CREATE TABLE IF NOT EXISTS dw.dim_card_profile (card_profile_key bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, card1 double precision, card2 double precision, card3 double precision, card4 text, card5 double precision, card6 text, UNIQUE NULLS NOT DISTINCT (card1, card2, card3, card4, card5, card6));
+CREATE TABLE IF NOT EXISTS dw.dim_device (device_key bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, device_type text, device_info text, UNIQUE NULLS NOT DISTINCT (device_type, device_info));
+CREATE TABLE IF NOT EXISTS dw.dim_email_domain (email_domain_key bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, email_domain text, UNIQUE NULLS NOT DISTINCT (email_domain));

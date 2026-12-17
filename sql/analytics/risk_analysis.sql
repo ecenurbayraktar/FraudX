@@ -1,0 +1,1 @@
+CREATE OR REPLACE VIEW analytics.product_risk AS SELECT p.product_cd,count(*) AS transactions,sum(f.is_fraud) AS fraud_count,avg(f.is_fraud::numeric) AS fraud_rate FROM dw.fact_transaction f JOIN dw.dim_product p USING(product_key) WHERE f.dataset_split='train' GROUP BY 1;
