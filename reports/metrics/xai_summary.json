@@ -1,0 +1,192 @@
+{
+  "scope": "Global importance computed on the existing validation sample; local examples selected from validation.",
+  "gain_top_10": [
+    {
+      "feature": "V258",
+      "importance_percent": 12.814325277472765
+    },
+    {
+      "feature": "C14",
+      "importance_percent": 5.305640737082454
+    },
+    {
+      "feature": "V294",
+      "importance_percent": 4.1853256619949315
+    },
+    {
+      "feature": "V70",
+      "importance_percent": 3.6881768514726
+    },
+    {
+      "feature": "card1",
+      "importance_percent": 3.482011235104442
+    },
+    {
+      "feature": "card2",
+      "importance_percent": 3.452444722118103
+    },
+    {
+      "feature": "D2",
+      "importance_percent": 3.4152632567266044
+    },
+    {
+      "feature": "TransactionAmt",
+      "importance_percent": 3.3012804932191693
+    },
+    {
+      "feature": "C1",
+      "importance_percent": 3.0715323243620594
+    },
+    {
+      "feature": "addr1",
+      "importance_percent": 2.9217003669623796
+    }
+  ],
+  "shap_top_10": [
+    {
+      "feature": "C13",
+      "mean_abs_shap": 0.32195348905391014
+    },
+    {
+      "feature": "TransactionAmt",
+      "mean_abs_shap": 0.2549912772517312
+    },
+    {
+      "feature": "C14",
+      "mean_abs_shap": 0.19145273039669816
+    },
+    {
+      "feature": "card1",
+      "mean_abs_shap": 0.19003378806739968
+    },
+    {
+      "feature": "card2",
+      "mean_abs_shap": 0.1864967938889278
+    },
+    {
+      "feature": "V70",
+      "mean_abs_shap": 0.1849172548690516
+    },
+    {
+      "feature": "C5",
+      "mean_abs_shap": 0.18303357158940767
+    },
+    {
+      "feature": "C1",
+      "mean_abs_shap": 0.16943952353297004
+    },
+    {
+      "feature": "card6_freq",
+      "mean_abs_shap": 0.16737717881268435
+    },
+    {
+      "feature": "D1",
+      "mean_abs_shap": 0.16031243365965672
+    }
+  ],
+  "local_examples": [
+    {
+      "example": "highest_score",
+      "validation_row_index": 35036,
+      "predicted_score": 0.9999721513949192,
+      "decision_threshold": 0.7272964020656679,
+      "predicted_fraud": true,
+      "actual_fraud": 1,
+      "top_contributions_raw_score": [
+        {
+          "feature": "V258",
+          "shap_value": 2.124579927107099
+        },
+        {
+          "feature": "C1",
+          "shap_value": 2.060205658224937
+        },
+        {
+          "feature": "V45",
+          "shap_value": 1.2072752557346076
+        },
+        {
+          "feature": "C14",
+          "shap_value": -0.6429762736220607
+        },
+        {
+          "feature": "C11",
+          "shap_value": 0.46161163452610343
+        },
+        {
+          "feature": "V248",
+          "shap_value": 0.4173152459001439
+        },
+        {
+          "feature": "id_06",
+          "shap_value": 0.38746502822229506
+        },
+        {
+          "feature": "C8",
+          "shap_value": 0.3771638594164648
+        },
+        {
+          "feature": "C12",
+          "shap_value": 0.3389475762462646
+        },
+        {
+          "feature": "addr1",
+          "shap_value": 0.3381537712933165
+        }
+      ],
+      "figure": "reports\\figures\\shap_local_highest_score.png"
+    },
+    {
+      "example": "lowest_score",
+      "validation_row_index": 30012,
+      "predicted_score": 2.73938224031289e-06,
+      "decision_threshold": 0.7272964020656679,
+      "predicted_fraud": false,
+      "actual_fraud": 0,
+      "top_contributions_raw_score": [
+        {
+          "feature": "D13",
+          "shap_value": -1.7748600034599062
+        },
+        {
+          "feature": "C3",
+          "shap_value": -1.634499598934161
+        },
+        {
+          "feature": "D1",
+          "shap_value": -0.9390300929505738
+        },
+        {
+          "feature": "missing_count",
+          "shap_value": -0.7611802913772838
+        },
+        {
+          "feature": "D2",
+          "shap_value": -0.7389245520672348
+        },
+        {
+          "feature": "D14",
+          "shap_value": -0.7248284697697612
+        },
+        {
+          "feature": "D8",
+          "shap_value": -0.7064871320748756
+        },
+        {
+          "feature": "ProductCD_freq",
+          "shap_value": 0.48699151006109553
+        },
+        {
+          "feature": "D6",
+          "shap_value": -0.43464250838057916
+        },
+        {
+          "feature": "V82",
+          "shap_value": -0.41419570925436155
+        }
+      ],
+      "figure": "reports\\figures\\shap_local_lowest_score.png"
+    }
+  ],
+  "interpretation_note": "SHAP values are contributions to model raw scores, not changes in probability. Importance is not causality."
+}
