@@ -1,0 +1,147 @@
+# FraudX API
+
+Score one transaction with the locally trained LightGBM classifier. The caller supplies **412 named, preprocessed features**. The API validates the record and returns a score without writing the transaction to PostgreSQL.
+
+| Runtime | Base URL | Interactive documentation |
+|---|---|---|
+| Docker Compose | `http://127.0.0.1:8001` | [Swagger UI](http://127.0.0.1:8001/docs) |
+| Local Uvicorn | `http://127.0.0.1:8000` | [Swagger UI](http://127.0.0.1:8000/docs) |
+
+These are the default ports. The service has no authentication. Keep it on loopback for local development and use synthetic requests for demonstrations.
+
+## Start the service
+
+Run commands from the repository root. A fresh clone contains the training code. [Prepare the local model](../README.md#prepare-the-local-model) before starting either runtime. Use only trusted, locally generated Joblib files.
+
+- **Docker** — Follow the [Compose setup](../README.md#fraud-detection-api-with-docker-compose). The container reads `artifacts/models/` through a read-only mount.
+- **Python 3.11** — In an activated virtual environment, run the following commands.
+
+```powershell
+python -m pip install -r backend/requirements.txt
+python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+```
+
+The server checks the classifier, threshold, feature order and best iteration at startup. A missing or incompatible model prevents startup. Restart the service after replacing the model and metadata together.
+
+## Try a prediction
+
+In Swagger UI, expand **POST /predict**, select **Try it out**, then **Execute**. The example sets `TransactionAmt` to 100 and the remaining fields to zero. It exercises the interface and has no real transaction behind it.
+
+### Python
+
+[examples/predict.py](../examples/predict.py) reads the complete example from the server's OpenAPI document. It uses the Python standard library and works without local access to the model files.
+
+```powershell
+python examples/predict.py
+python examples/predict.py --base-url http://127.0.0.1:8000
+python examples/predict.py --print-request
+```
+
+### PowerShell
+
+```powershell
+$base = "http://127.0.0.1:8001"
+Invoke-RestMethod "$base/health" | ConvertTo-Json
+Invoke-RestMethod "$base/model/info" | ConvertTo-Json
+$spec = Invoke-RestMethod "$base/openapi.json"
+$example = $spec.paths.'/predict'.post.requestBody.content.'application/json'.example
+$body = $example | ConvertTo-Json -Depth 5 -Compress
+Invoke-RestMethod "$base/predict" -Method Post -ContentType "application/json" -Body $body | ConvertTo-Json
+```
+
+### curl in Bash
+
+```bash
+base=http://127.0.0.1:8001
+curl -fsS "$base/health"
+curl -fsS "$base/model/info"
+python examples/predict.py --base-url "$base" --print-request | \
+  curl -fsS "$base/predict" -H 'Content-Type: application/json' --data-binary @-
+```
+
+## Endpoint reference
+
+### GET /health
+
+A ready process returns HTTP 200 with the model loaded.
+
+```json
+{"status": "ok", "model_loaded": true}
+```
+
+### GET /model/info
+
+The active model determines the values. This example shows the locally tested classifier.
+
+```json
+{
+  "model_type": "LightGBM",
+  "feature_count": 412,
+  "best_iteration": 1214,
+  "threshold": 0.7272964020656679
+}
+```
+
+### POST /predict
+
+Send `Content-Type: application/json` and a JSON object with a single key, `features`. Its value is an object keyed by feature name. Retrieve the full list from `components.schemas.PredictionRequest.properties.features.required` in [OpenAPI](http://127.0.0.1:8001/openapi.json).
+
+| Input | Accepted values |
+|---|---|
+| Feature names | Exactly the model's keys in any order. Omit `TransactionID`, `TransactionDT` and `isFraud`. |
+| Feature values | Finite JSON numbers within float32 range, or `null` for unknown values. Supply at least one number. |
+| `TransactionAmt`, `TransactionAmt_log` | Nonnegative numbers |
+| `TransactionHour` | Integer from 0 through 23 |
+| `has_identity`, `has_device_info` | 0 or 1 |
+| `missing_count` | Nonnegative integer |
+| `missing_ratio`, fields ending in `_freq` | Numbers between 0 and 1 inclusive |
+
+The service preserves missing values and reorders features before prediction. The caller computes the derived fields and applies the training frequency mappings. The API does not check whether derived values agree with one another.
+
+**HTTP 200** for the synthetic example with the model shown above
+
+```json
+{
+  "fraud_probability": 0.04207772768999394,
+  "risk_score": 4.207772768999394,
+  "threshold": 0.7272964020656679,
+  "is_fraud": false
+}
+```
+
+`fraud_probability` is the classifier's positive-class output. `risk_score` equals 100 times that value. The API sets `is_fraud` to true when the **unrounded probability** meets or exceeds `threshold`. The flag suggests review. It does not block a payment.
+
+## Diagnose a failed request
+
+Run `python examples/predict.py --invalid` to send a complete request with `TransactionHour` set to 25. The example exits with code 1 and prints the HTTP 422 response to standard error.
+
+```json
+{
+  "detail": [
+    {
+      "loc": ["body", "features", "TransactionHour"],
+      "type": "less_than_equal",
+      "msg": "Saat 0 ile 23 arasında bir tam sayı olmalı."
+    }
+  ]
+}
+```
+
+Use `loc` for the field path, `type` for programmatic handling and `msg` for the Turkish correction message. The response lists up to ten errors and adds a count when there are more. It omits submitted values.
+
+| Symptom | What to check |
+|---|---|
+| HTTP 405 | Use GET for health and model info, POST for prediction. |
+| HTTP 422 | Fix malformed JSON, missing or unexpected keys, invalid types or out-of-range values. Send `null` instead of removing an unknown feature. |
+| HTTP 500 | Check the server logs for an inference error. |
+| Connection refused | Verify the port and startup logs. For Compose, use `docker compose ps api` and `docker compose logs --tail 50 api`. |
+
+## Run the API tests
+
+Install the root `requirements.txt` in a development environment. The test client runs in process and does not require a running server.
+
+```powershell
+python -m pytest -q tests/test_inference.py tests/test_input_validation.py tests/test_api.py
+```
+
+Synthetic fixtures exercise validation, startup, HTTP errors and classification at the threshold. Two additional comparisons run when the local trained model and validation Parquet data are available.

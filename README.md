@@ -1,10 +1,23 @@
 # FraudX
 
-### Intelligent Fraud Detection & Transaction Monitoring System
+FraudX turns IEEE-CIS transaction data into a PostgreSQL warehouse and a LightGBM fraud detection API. The API scores one preprocessed transaction at a time using **412 named features**. It returns a probability, a risk score and a review flag.
 
-FraudX is an educational, end-to-end financial transaction analytics and fraud detection project combining data engineering, data warehousing, machine learning and business intelligence.
+**Stage 09 complete** · [API reference](docs/API.md) · [Run with Docker](#fraud-detection-api-with-docker-compose) · [Python example](examples/predict.py)
 
-**Current milestone:** PostgreSQL data warehouse completed and validated locally; feature engineering is the next milestone.
+| Method | Endpoint | Result |
+|---|---|---|
+| GET | `/health` | Service status and model readiness |
+| GET | `/model/info` | Classifier, feature count, best iteration and decision threshold |
+| POST | `/predict` | One prediction from a validated JSON record |
+
+To try the API after [preparing the model](#prepare-the-local-model) and [configuring Compose](#fraud-detection-api-with-docker-compose), run the following commands from the repository root.
+
+```powershell
+docker compose up -d --build --wait api
+python examples/predict.py
+```
+
+The example uses synthetic data from the running server. You can also execute it in [Swagger UI](http://127.0.0.1:8001/docs). A fresh clone can run the [API tests](docs/API.md#run-the-api-tests) with synthetic fixtures before training a model.
 
 ## System architecture
 
@@ -14,21 +27,23 @@ flowchart LR
     A --> C[ETL pipeline]
     C --> D[(Parquet)]
     D --> E[(PostgreSQL warehouse)]
-    D -.-> F[Feature engineering and ML]
-    F -.-> G[Risk scoring and alerts]
-    G -.-> E
-    E -.-> H[FastAPI]
-    H -.-> I[React dashboard]
+    D --> F[Temporal split and feature engineering]
+    F --> G[LightGBM training and evaluation]
+    G --> X[SHAP analysis]
+    G --> M[Model and metadata]
+    M --> H[FastAPI inference]
+    R[412 model-ready features] --> H
+    H --> S[Risk score and review flag]
+    S -.-> Q[Stored scores and alerts]
+    Q -.-> E
+    E -.-> I[React dashboard]
     classDef done fill:#d1fae5,stroke:#059669,color:#064e3b
-    classDef current fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
     classDef planned fill:#f1f5f9,stroke:#64748b,color:#334155
-    class A,B done
-    class C,D,E done
-    class F current
-    class G,H,I planned
+    class A,B,C,D,E,F,G,X,M,H,R,S done
+    class Q,I planned
 ```
 
-Green: completed milestone. Blue: next milestone. Gray and dashed arrows: planned components.
+Solid arrows show the implemented workflow. Dashed arrows show planned integrations. Inference runs independently of PostgreSQL.
 
 ## Development roadmap
 
@@ -39,13 +54,13 @@ Green: completed milestone. Blue: next milestone. Gray and dashed arrows: planne
 | 03 — Exploratory data analysis | Completed | `notebooks/02_eda.ipynb` |
 | 04 — ETL pipeline | Completed | Modular Python pipeline and tests |
 | 05 — Data warehouse | Completed | PostgreSQL star schema and SQL analytics |
-| 06 — Feature engineering | Next | Leakage-aware feature pipeline |
-| 07 — Machine learning | Planned | Baselines and tree-based classifiers |
-| 08 — Evaluation and explainability | Planned | Temporal holdout, metrics, SHAP |
-| 09 — Risk scoring | Planned | Versioned scores and alerts |
-| 10 — Backend | Planned | FastAPI REST endpoints |
-| 11 — Dashboard | Planned | React transaction monitoring interface |
-| 12 — Testing and deployment | Planned | Integration tests, Docker and CI |
+| 06 — Feature engineering | Completed | Temporal splits, training-only encoding and model-ready data |
+| 07 — Machine learning | Completed | Baselines, LightGBM and threshold selection |
+| 08 — Evaluation and explainability | Completed | Temporal holdout evaluation, feature importance and SHAP |
+| 09 — Fraud detection API | Completed | Inference, validation, integration tests and Docker Compose |
+| Risk monitoring | Planned | Stored scores and alerts |
+| Dashboard | Planned | React transaction monitoring interface |
+| Deployment | Planned | Continuous integration and deployment |
 
 ## 01 — Project setup
 
@@ -109,10 +124,10 @@ flowchart TD
     E --> G
     F --> G
     G --> H[Local charts and quality reports]
-    G --> I[Future feature engineering]
+    G --> I[Feature engineering]
 ```
 
-**Technical decisions:** compare fraud rates alongside transaction counts; flag low-support categories; preserve missingness as potentially informative; treat correlations as exploratory rather than causal. Target-derived category rates are not directly reused as model features. Generated reports and notebook outputs remain local.
+**Technical decisions:** compare fraud rates alongside transaction counts; flag low-support categories; preserve missingness as potentially informative; treat correlations as exploratory rather than causal. Target-derived category rates are not directly reused as model features. Generated EDA reports and notebook outputs remain local.
 
 ## 04 — ETL pipeline
 
@@ -221,9 +236,32 @@ The fact grain is TransactionID. Relative time is not a calendar timestamp. Test
 
 The full local load was reported successful. SQL KPI row counts and training fraud counts matched the ETL results, product risk aggregates matched the EDA results, and all expected warehouse objects were listed. The local `.env` is ignored by Git. Exhaustive integration and reload testing remain future work.
 
-## 06–12 — Planned development
+## 06–08 — Features, training and explainability
 
-Feature engineering is next, using temporal splits and training-only fitted transformations. Model evaluation will prioritize average precision, recall, precision and threshold trade-offs. Versioned risk scores and alerts will feed a FastAPI service and React dashboard. Public demos will use synthetic data. Detailed model and API diagrams will be added as these components are implemented.
+The pipeline sorts transactions by relative time and transaction ID, then assigns the first 70% to training, the next 15% to validation and the last 15% to holdout. It derives missingness, amount and time features and fits category frequencies on training data only.
+
+The LightGBM training script excludes the transaction identifier, raw timestamp and target from the classifier inputs. It selects a decision threshold by maximizing validation F1. The holdout evaluation reuses that threshold. Gain importance and SHAP reports describe global patterns and individual predictions.
+
+### Prepare the local model
+
+Use the [development environment and ETL outputs](#local-setup) below. Run these steps once on a fresh setup. Training replaces the local model and metadata.
+
+```powershell
+python -m src.features.split
+python -m src.features.pipeline
+python -m src.features.fit_encoding
+python -m src.features.apply_encoding
+python -m src.features.model_dataset
+python -m src.features.validate_model_dataset
+python -m src.models.train_lightgbm
+python -m src.models.validate_artifact
+```
+
+## 09 — Fraud detection API
+
+FastAPI loads the classifier and its metadata at startup. Pydantic checks field names, types and ranges before the service restores training order and runs inference. Send preprocessed values with explicit `null` entries for missing data. Raw transaction preprocessing remains a future extension.
+
+See the [API guide](docs/API.md) for local and Docker startup, Python, PowerShell and curl examples, response fields and Turkish validation messages.
 
 ## Technology stack
 
@@ -231,9 +269,9 @@ Feature engineering is next, using temporal splits and training-only fitted tran
 |---|---|
 | Data engineering | Python, Pandas, NumPy, PyArrow, Parquet |
 | Data warehouse | PostgreSQL 17, SQL, DBeaver, Psycopg, Docker |
-| ML (planned) | Scikit-learn, XGBoost, LightGBM, SHAP |
-| Application (planned) | FastAPI, React, TypeScript, Recharts |
-| Testing and deployment | Pytest, Docker; GitHub Actions planned |
+| Machine learning | Scikit-learn, LightGBM, SHAP |
+| Inference API | FastAPI, Pydantic, Uvicorn |
+| Testing and packaging | Pytest, HTTPX2, Docker Compose |
 
 ## Local setup
 
@@ -257,14 +295,30 @@ Expected local outputs: `data/processed/etl/train/`, `data/processed/etl/test/`,
 
 ### Warehouse setup
 
-Copy `.env.example` to `.env` and configure local credentials. For a fresh Docker setup, run `docker compose up -d`; if the existing `fraudx-postgres` container is already running, reuse it instead. Then run:
+Copy `.env.example` to `.env` and configure local credentials. For a fresh warehouse, run `docker compose up -d postgres`. Reuse an existing standalone `fraudx-postgres` container if you have one. Then run:
 
 ```powershell
-python -m pytest tests/ -v
+python -m pytest tests/test_warehouse.py -v
 python -m src.warehouse.load
 ```
 
 Connect DBeaver to `127.0.0.1:5433`, database `fraudx_dw`, using your local credentials. See `docs/DATA_WAREHOUSE.md` for details.
+
+### Fraud detection API with Docker Compose
+
+Run these commands from the repository root. If you do not have a local `.env`, copy `.env.example` to `.env` and set `POSTGRES_PASSWORD`. Compose requires that variable when parsing the warehouse configuration. The API runs independently and receives no database credentials.
+
+[Train the model locally](#prepare-the-local-model) before starting the API. Compose mounts `artifacts/models/` read-only. It must contain a trusted matching pair of `lightgbm_model.joblib` and `lightgbm_metadata.json`. The image is built from `backend/` and excludes model files and datasets.
+
+```powershell
+docker compose up -d --build --wait api
+docker compose ps api
+Invoke-RestMethod http://127.0.0.1:8001/health
+```
+
+Open [Swagger UI](http://127.0.0.1:8001/docs) and execute the synthetic example under `POST /predict`. Set `FRAUDX_API_PORT` in `.env` to change the host port. The container listens on port 8000.
+
+Use `docker compose logs --tail 50 api` for startup errors, `docker compose restart api` after replacing both model files and `docker compose stop api` to stop only the API. Use `docker compose up -d --build --wait` for both services on a fresh installation with port 5433 available and no existing standalone `fraudx-postgres` container.
 
 ## Dataset and usage restrictions
 

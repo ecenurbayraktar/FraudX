@@ -294,3 +294,10 @@ kaggle.json
 
 # Preserve directory structure
 !**/.gitkeep
+# Local environment overrides and private keys
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx

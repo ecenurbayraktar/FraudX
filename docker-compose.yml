@@ -1,4 +1,16 @@
 services:
+  api:
+    build: ./backend
+    ports:
+      - "127.0.0.1:${FRAUDX_API_PORT:-8001}:8000"
+    volumes:
+      - type: bind
+        source: ./artifacts/models
+        target: /app/artifacts/models
+        read_only: true
+        bind:
+          create_host_path: false
+
   postgres:
     image: postgres:17
     container_name: fraudx-postgres
