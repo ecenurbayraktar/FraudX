@@ -1,0 +1,134 @@
+"""Alert HTTP contracts and optional integration with a dedicated empty PostgreSQL database."""
+
+import os
+from types import SimpleNamespace
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.app import alerts, main
+from src.scoring.batch import setup_schema
+
+
+@pytest.fixture(scope="module")
+def client():
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(main, "FraudInferenceService", lambda: SimpleNamespace(feature_columns=("x",)))
+        patch.setattr(main.app, "openapi_schema", None)
+        with TestClient(main.app) as api:
+            yield api
+
+
+@pytest.fixture
+def offline(client, monkeypatch, tmp_path):
+    monkeypatch.delenv("FRAUDX_DATABASE_URL", raising=False)
+    monkeypatch.setattr(alerts, "ENV_FILE", tmp_path / "missing.env")
+    return client
+
+
+@pytest.mark.parametrize("url", [
+    "/alerts/0", "/alerts/abc", "/alerts?status=pending", "/alerts?limit=101",
+    "/alerts?offset=-1", "/alerts?min_risk_score=-1", "/alerts?max_risk_score=101",
+    "/alerts?min_risk_score=95&max_risk_score=10", "/alerts?transaction_id=0",
+    "/alerts?unexpected=1", "/analytics/overview?model_version=!",
+])
+def test_invalid_filter(offline, url):
+    response = offline.get(url)
+    assert response.status_code == 422
+    assert "features" not in response.json()["detail"][0]["msg"]
+
+
+@pytest.mark.parametrize("payload", [
+    {}, {"status": "invalid"}, {"status": None}, {"analyst_note": None},
+    {"analyst_note": "   "}, {"analyst_note": "x" * 2001}, {"analyst_note": "a\x00b"},
+    {"status": "closed", "risk_score": 100},
+])
+def test_invalid_patch(offline, payload):
+    response = offline.patch("/alerts/1", json=payload)
+    assert response.status_code == 422
+    assert "input" not in response.json()["detail"][0]
+
+
+def test_warehouse_unavailable(offline):
+    for path in ("/alerts", "/alerts/1", "/analytics/overview"):
+        assert offline.get(path).status_code == 503
+    assert offline.patch("/alerts/1", json={"status": "closed"}).status_code == 503
+    assert offline.get("/health").status_code == 200
+
+
+@pytest.fixture
+def warehouse_api(client, monkeypatch):
+    url = os.getenv("FRAUDX_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("Requires a dedicated empty fraudx_test database")
+    monkeypatch.setenv("FRAUDX_DATABASE_URL", url)
+    with psycopg.connect(url, autocommit=True) as db:
+        if db.info.dbname != "fraudx_test":
+            pytest.fail("Refusing to use a non-test database")
+        # Both schemas must be new. Commit the fixtures for separate HTTP connections.
+        with db.transaction():
+            db.execute("CREATE SCHEMA dw")
+            db.execute("CREATE SCHEMA analytics")
+            db.execute("""
+                CREATE TABLE dw.fact_transaction (
+                    transaction_id bigint PRIMARY KEY, transaction_dt bigint,
+                    transaction_amt double precision
+                );
+                INSERT INTO dw.fact_transaction VALUES (10, 1, 10), (20, 2, 40), (30, 3, 50)
+            """)
+            setup_schema(db)
+            db.execute("""
+                INSERT INTO dw.fact_risk_score
+                    (transaction_id, model_version, fraud_probability, threshold)
+                VALUES (10, 'v1', 0.75, 0.7), (20, 'v1', 0.25, 0.7), (10, 'v2', 0.95, 0.7);
+                INSERT INTO dw.fact_alert (transaction_id, model_version, reason)
+                VALUES (10, 'v1', 'threshold_reached'), (10, 'v2', 'threshold_reached')
+            """)
+        try:
+            yield client
+        finally:
+            with db.transaction():
+                db.execute("DROP VIEW analytics.alert_queue")
+                db.execute("DROP TABLE dw.fact_alert, dw.fact_risk_score, dw.fact_transaction")
+                db.execute("DROP SCHEMA analytics, dw")
+
+
+def test_filter_and_paginate(warehouse_api):
+    api = warehouse_api
+    first = api.get("/alerts?limit=1").json()
+    assert first["total"] == 2
+    assert [item["alert_id"] for item in first["items"]] == [2]
+    assert "analyst_note" not in first["items"][0]
+    assert api.get("/alerts?offset=1").json()["items"][0]["alert_id"] == 1
+    assert api.get("/alerts?offset=2").json() == {"total": 2, "items": [], "limit": 25, "offset": 2}
+    query = "status=open&transaction_id=10&min_risk_score=75&max_risk_score=75&model_version=v1"
+    filtered = api.get("/alerts?" + query).json()
+    assert filtered["total"] == 1 and filtered["items"][0]["model_version"] == "v1"
+    assert api.get("/alerts?transaction_id=20").json()["total"] == 0
+
+
+def test_review_notes_and_dashboard(warehouse_api):
+    api = warehouse_api
+    assert api.get("/alerts/99").status_code == 404
+    assert api.patch("/alerts/99", json={"status": "closed"}).status_code == 404
+    assert api.get("/alerts/1").json()["threshold"] == 0.7
+    payload = {"status": "in_review", "analyst_note": "  İlk inceleme  "}
+    changed = api.patch("/alerts/1", json=payload)
+    assert changed.status_code == 200 and changed.json()["analyst_note"] == "İlk inceleme"
+    assert api.get("/analytics/overview").json()["in_review_alerts"] == 1
+    noted = api.patch("/alerts/1", json={"analyst_note": "Kontrol edildi"})
+    assert noted.json()["status"] == "in_review"
+    assert api.patch("/alerts/1", json={"status": "closed"}).status_code == 200
+    assert api.get("/alerts/1").json()["analyst_note"] == "İlk inceleme\nKontrol edildi"
+    assert api.get("/alerts?status=closed").json()["total"] == 1
+    assert api.get("/alerts?status=open").json()["total"] == 1
+    assert api.get("/analytics/overview").json() == {
+        "total_transactions": 3, "scored_transactions": 2, "total_scores": 3,
+        "average_risk_score": 65, "total_alerts": 2, "open_alerts": 1,
+        "in_review_alerts": 0, "closed_alerts": 1, "alert_rate": pytest.approx(2 / 3),
+    }
+    assert api.get("/analytics/overview?model_version=v1").json()["alert_rate"] == 0.5
+    empty = api.get("/analytics/overview?model_version=unknown").json()
+    assert empty["total_scores"] == 0 and empty["alert_rate"] is None
+    assert empty["average_risk_score"] is None

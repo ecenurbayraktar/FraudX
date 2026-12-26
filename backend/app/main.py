@@ -6,6 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel
 
+from .alerts import router as alert_router
 from .inference import FraudInferenceService
 from .validation import PredictionRequest, build_feature_model, validation_error_handler
 
@@ -46,13 +47,14 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="FraudX Fraud Detection API",
-    version="0.1.0",
-    description="Score one model-ready transaction with the trained LightGBM classifier.",
+    version="0.2.0",
+    description="Score transactions, review stored alerts and monitor warehouse metrics.",
     lifespan=lifespan,
 )
 
 
 app.add_exception_handler(RequestValidationError, validation_error_handler)
+app.include_router(alert_router)
 
 
 @app.get("/health", tags=["Service"])

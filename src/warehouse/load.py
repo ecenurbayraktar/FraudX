@@ -23,7 +23,9 @@ def run():
             cur.execute("SELECT pg_advisory_xact_lock(731901)")
             for path in sorted((ROOT/'sql/ddl').glob('*.sql')):
                 cur.execute(path.read_text())
-            cur.execute('TRUNCATE staging.transactions, dw.fact_transaction')
+            cur.execute('TRUNCATE staging.transactions')
+            # Preserve scores and review history. The deferred FK is checked after reinsertion.
+            cur.execute('DELETE FROM dw.fact_transaction')
             # Preserve dimension keys across reloads; existing dimensions are reused.
             names = ','.join('"'+c+'"' for c in COLUMNS)
             for split in ('train','test'):

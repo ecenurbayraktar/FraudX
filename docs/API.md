@@ -1,6 +1,6 @@
 # FraudX API
 
-Score one transaction with the locally trained LightGBM classifier. The caller supplies **412 named, preprocessed features**. The API validates the record and returns a score without writing the transaction to PostgreSQL.
+Score one transaction with the locally trained LightGBM classifier. The caller supplies **412 named, preprocessed features**. The prediction endpoint returns a score without writing to PostgreSQL. The [alert endpoints](#review-stored-alerts) read and update the results of the separate batch scoring job.
 
 | Runtime | Base URL | Interactive documentation |
 |---|---|---|
@@ -111,6 +111,63 @@ The service preserves missing values and reorders features before prediction. Th
 
 `fraud_probability` is the classifier's positive-class output. `risk_score` equals 100 times that value. The API sets `is_fraud` to true when the **unrounded probability** meets or exceeds `threshold`. The flag suggests review. It does not block a payment.
 
+## Review stored alerts
+
+Start PostgreSQL and the API with `docker compose up -d --build --wait postgres api` on a [configured installation](../README.md#warehouse-setup). Populate the warehouse and run [batch scoring](../README.md#10--batch-scoring-and-review-alerts) before reviewing alerts. Local Uvicorn reads `FRAUDX_DATABASE_URL` from the environment or the repository's `.env`. Compose uses the internal PostgreSQL service. If the warehouse is unavailable, database routes return HTTP 503. The health check reports model readiness only.
+
+### GET /alerts
+
+Returns `items`, the filtered `total` before pagination, `limit` and `offset`. All statuses are included by default. Results are ordered by descending risk, then ascending alert ID. Combine filters to narrow the result.
+
+| Query parameter | Meaning |
+|---|---|
+| `status` | `open`, `in_review` or `closed` |
+| `transaction_id` | Positive transaction ID |
+| `model_version` | Exact model version |
+| `min_risk_score`, `max_risk_score` | Inclusive bounds from 0 to 100 |
+| `limit`, `offset` | 1–100 items per page, default 25. Offset starts at 0. |
+
+```powershell
+$base = "http://127.0.0.1:8001"
+$page = Invoke-RestMethod "$base/alerts?status=open&min_risk_score=90&limit=5&offset=0"
+$page.total
+$page.items | Format-Table alert_id, transaction_id, status, risk_score
+```
+
+### GET /alerts/{id}
+
+Use the alert ID from the list. The detail includes the transaction amount, relative transaction time, decision threshold, model probability, scoring time and accumulated analyst notes. Notes are omitted from list responses. An unknown ID returns 404.
+
+```powershell
+if ($page.items.Count -gt 0) {
+    $alertId = $page.items[0].alert_id
+    Invoke-RestMethod "$base/alerts/$alertId" | ConvertTo-Json
+}
+```
+
+### PATCH /alerts/{id}
+
+This operation writes to PostgreSQL. Choose a demo alert before trying it in Swagger. Send a status, a note, or both as JSON.
+
+```json
+{
+  "status": "in_review",
+  "analyst_note": "Review started. Check the transaction amount."
+}
+```
+
+The response contains the updated detail. Omitted fields retain their existing values. Each new note is trimmed, must contain 1–2,000 characters and is appended on a new line. Sending the same note twice appends it twice. Empty updates, null values and unknown fields return 422. A closed alert remains available by ID and in the list with `status=closed`.
+
+### GET /analytics/overview
+
+```powershell
+Invoke-RestMethod "$base/analytics/overview" | ConvertTo-Json
+```
+
+The optional `model_version` filter applies to scores and alerts. `total_transactions` always counts the entire warehouse. `scored_transactions` counts distinct transaction IDs, while `total_scores` counts each model version separately. `average_risk_score` averages those scores. `total_alerts` includes `open_alerts`, `in_review_alerts` and `closed_alerts`.
+
+`alert_rate` is the fraction of scores that generated an alert, including alerts later closed. It is independent of the ground-truth fraud label. When there are no matching scores, both the average and the rate are null.
+
 ## Diagnose a failed request
 
 Run `python examples/predict.py --invalid` to send a complete request with `TransactionHour` set to 25. The example exits with code 1 and prints the HTTP 422 response to standard error.
@@ -131,7 +188,7 @@ Use `loc` for the field path, `type` for programmatic handling and `msg` for the
 
 | Symptom | What to check |
 |---|---|
-| HTTP 405 | Use GET for health and model info, POST for prediction. |
+| HTTP 405 | Use GET for reads, POST for prediction and PATCH for alert updates. |
 | HTTP 422 | Fix malformed JSON, missing or unexpected keys, invalid types or out-of-range values. Send `null` instead of removing an unknown feature. |
 | HTTP 500 | Check the server logs for an inference error. |
 | Connection refused | Verify the port and startup logs. For Compose, use `docker compose ps api` and `docker compose logs --tail 50 api`. |
@@ -141,7 +198,9 @@ Use `loc` for the field path, `type` for programmatic handling and `msg` for the
 Install the root `requirements.txt` in a development environment. The test client runs in process and does not require a running server.
 
 ```powershell
-python -m pytest -q tests/test_inference.py tests/test_input_validation.py tests/test_api.py
+python -m pytest -q tests/test_inference.py tests/test_input_validation.py tests/test_api.py tests/test_alerts.py
 ```
 
 Synthetic fixtures exercise validation, startup, HTTP errors and classification at the threshold. Two additional comparisons run when the local trained model and validation Parquet data are available.
+
+The PostgreSQL integration tests require `FRAUDX_TEST_DATABASE_URL` pointing to a separate, empty `fraudx_test` database. They create synthetic tables and exercise review changes and summaries without using the regular warehouse.

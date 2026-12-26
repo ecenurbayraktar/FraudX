@@ -1,6 +1,9 @@
 services:
   api:
     build: ./backend
+    environment:
+      FRAUDX_DATABASE_URL: "host=postgres port=5432 dbname=fraudx_dw user=fraudx"
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     ports:
       - "127.0.0.1:${FRAUDX_API_PORT:-8001}:8000"
     volumes:
@@ -13,15 +16,21 @@ services:
 
   postgres:
     image: postgres:17
-    container_name: fraudx-postgres
+    container_name: ${FRAUDX_POSTGRES_CONTAINER:-fraudx-postgres}
     environment:
       POSTGRES_USER: fraudx
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: fraudx_dw
     ports:
-      - "127.0.0.1:5433:5432"
+      - "127.0.0.1:${FRAUDX_DB_PORT:-5433}:5432"
     volumes:
       - fraudx_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "fraudx", "-d", "fraudx_dw"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
 volumes:
   fraudx_pgdata:
     name: fraudx_pgdata
+    external: ${FRAUDX_EXTERNAL_VOLUME:-false}

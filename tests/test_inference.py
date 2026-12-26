@@ -115,3 +115,21 @@ def test_local_model_parity():
     np.testing.assert_array_equal(
         [item["is_fraud"] for item in predictions], expected >= service.threshold
     )
+
+
+def test_batch_and_single_predictions_match(service):
+    frame = pd.DataFrame(0.0, index=[9, 3], columns=list(reversed(service.feature_columns)))
+    frame.loc[9, "x0"] = 1
+    frame["x1"] = np.nan
+    expected = [service.predict(row)["fraud_probability"] for row in frame.to_dict("records")]
+    np.testing.assert_allclose(service.predict_batch(frame), expected, atol=1e-12, rtol=0)
+    with pytest.raises(ValueError):
+        service.predict_batch(frame.assign(isFraud=1))
+
+
+def test_threshold_versions_are_distinct(tmp_path, model):
+    save_artifacts(tmp_path, model)
+    first = FraudInferenceService(tmp_path)
+    assert first.model_version == FraudInferenceService(tmp_path).model_version
+    save_artifacts(tmp_path, model, threshold=0.2)
+    assert first.model_version != FraudInferenceService(tmp_path).model_version

@@ -1,5 +1,6 @@
 """Single-transaction inference for FraudX's model-ready LightGBM features."""
 
+import hashlib
 import json
 from collections.abc import Mapping
 from numbers import Real
@@ -37,7 +38,10 @@ class FraudInferenceService:
         if type(threshold) not in (int, float) or not 0 <= threshold <= 1:
             raise ValueError("Expected a numeric threshold between 0 and 1")
 
-        model = joblib.load(model_dir / "lightgbm_model.joblib")
+        with (model_dir / "lightgbm_model.joblib").open("rb") as stream:
+            fingerprint = hashlib.file_digest(stream, "sha256")
+            stream.seek(0)
+            model = joblib.load(stream)
         if not isinstance(model, LGBMClassifier) or not np.array_equal(model.classes_, [0, 1]):
             raise ValueError("Expected a binary LightGBM classifier with classes [0, 1]")
         if columns != model.feature_name_:
@@ -48,6 +52,9 @@ class FraudInferenceService:
         self._model = model
         self.feature_columns = tuple(columns)
         self.threshold = float(threshold)
+        # A new decision threshold must produce a separate, auditable score history.
+        fingerprint.update(self.threshold.hex().encode("ascii"))
+        self.model_version = "lightgbm-" + fingerprint.hexdigest()
 
     def model_info(self) -> dict:
         return {
@@ -85,19 +92,29 @@ class FraudInferenceService:
                 row = np.asarray([values], dtype=np.float32)
         except (OverflowError, FloatingPointError) as exc:
             raise ValueError("Feature outside the float32 range") from exc
-        if np.isinf(row).any():
-            raise ValueError("Infinite feature values are invalid")
-        if np.isnan(row).all():
-            raise ValueError("At least one feature must have a value")
-
         frame = pd.DataFrame(row, columns=self.feature_columns)
-        probability = float(self._model.predict_proba(frame, n_jobs=1)[0, 1])
-        if not 0 <= probability <= 1:
-            raise RuntimeError("Model returned an invalid fraud probability")
-
+        probability = float(self._probabilities(frame, n_jobs=1)[0])
         return {
             "fraud_probability": probability,
             "risk_score": 100 * probability,
             "threshold": self.threshold,
             "is_fraud": probability >= self.threshold,
         }
+
+    def predict_batch(self, frame: pd.DataFrame) -> np.ndarray:
+        """Score preprocessed numeric rows in input order, with no identifiers or labels."""
+        if frame.empty or not frame.columns.is_unique or set(frame.columns) != set(self.feature_columns):
+            raise ValueError("Expected one or more rows with the exact model features")
+        if not all(dtype.kind in "iuf" for dtype in frame.dtypes):
+            raise ValueError("Batch features must be numeric")
+        ordered = frame.loc[:, list(self.feature_columns)].astype("float32")
+        return self._probabilities(ordered, n_jobs=2)
+
+    def _probabilities(self, frame: pd.DataFrame, n_jobs: int) -> np.ndarray:
+        values = frame.to_numpy(copy=False)
+        if np.isinf(values).any() or np.isnan(values).all(axis=1).any():
+            raise ValueError("At least one finite feature per row is required and infinity is invalid")
+        scores = self._model.predict_proba(frame, n_jobs=n_jobs)[:, 1]
+        if len(scores) != len(frame) or not ((scores >= 0) & (scores <= 1)).all():
+            raise RuntimeError("Model returned an invalid fraud probability")
+        return scores

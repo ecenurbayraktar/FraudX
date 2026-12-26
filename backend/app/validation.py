@@ -62,6 +62,29 @@ class PredictionRequest(BaseModel):
             raise RequestValidationError(errors) from exc
 
 
+def review_error_message(error: dict) -> str:
+    kind, field = error["type"], error["loc"][-1]
+    if kind in {"risk_range", "invalid_update", "empty_update"}:
+        return error["msg"]
+    if kind == "extra_forbidden":
+        return "Bu alan desteklenmiyor."
+    if field == "status":
+        return "Durum open, in_review veya closed olmalı."
+    if field == "analyst_note":
+        return "Analist notu boşluklar temizlendikten sonra 1–2000 karakter olmalı."
+    if field in {"min_risk_score", "max_risk_score"}:
+        return "Risk skoru 0 ile 100 arasında olmalı."
+    if field == "limit":
+        return "Sayfa boyutu 1 ile 100 arasında bir tam sayı olmalı."
+    if field == "offset":
+        return "Başlangıç konumu negatif olmayan bir tam sayı olmalı."
+    if field in {"id", "transaction_id"}:
+        return "Kimlik pozitif bir tam sayı olmalı."
+    if field == "model_version":
+        return "Model sürümü 1–128 karakter olmalı. Harf, rakam, nokta, tire ve alt çizgi kullanın."
+    return "Geçerli bir JSON nesnesi gönderin."
+
+
 def error_message(error: dict) -> str:
     kind, loc = error["type"], error["loc"]
     if kind == "missing":
@@ -104,8 +127,9 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
     # Never echo submitted transaction values. Bound long lists of missing fields.
     errors = exc.errors()
     errors.sort(key=lambda error: error["type"] == "missing")
+    message = error_message if request.url.path.endswith("/predict") else review_error_message
     detail = [
-        {"loc": error["loc"], "type": error["type"], "msg": error_message(error)}
+        {"loc": error["loc"], "type": error["type"], "msg": message(error)}
         for error in errors[:MAX_ERRORS]
     ]
     if len(errors) > MAX_ERRORS:

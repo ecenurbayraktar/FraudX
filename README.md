@@ -1,14 +1,18 @@
 # FraudX
 
-FraudX turns IEEE-CIS transaction data into a PostgreSQL warehouse and a LightGBM fraud detection API. The API scores one preprocessed transaction at a time using **412 named features**. It returns a probability, a risk score and a review flag.
+FraudX scores financial transactions with LightGBM and gives analysts a queue of alerts to review. The prediction API accepts **412 named features** for one transaction. A separate batch job scores the temporal holdout, saves the results in PostgreSQL and opens alerts for transactions that reach the decision threshold.
 
-**Stage 09 complete** · [API reference](docs/API.md) · [Run with Docker](#fraud-detection-api-with-docker-compose) · [Python example](examples/predict.py)
+**Stage 10 complete** · [Scoring results](#holdout-results) · [Review alerts](docs/API.md#review-stored-alerts) · [API reference](docs/API.md) · [Run with Docker](#fraud-detection-api-with-docker-compose) · [Python example](examples/predict.py)
 
 | Method | Endpoint | Result |
 |---|---|---|
 | GET | `/health` | Service status and model readiness |
 | GET | `/model/info` | Classifier, feature count, best iteration and decision threshold |
 | POST | `/predict` | One prediction from a validated JSON record |
+| GET | `/alerts` | Filtered, paginated alerts in risk order |
+| GET | `/alerts/{id}` | Alert details and analyst notes |
+| PATCH | `/alerts/{id}` | Change status and append a note |
+| GET | `/analytics/overview` | Warehouse totals, risk scores and alerts by status |
 
 To try the API after [preparing the model](#prepare-the-local-model) and [configuring Compose](#fraud-detection-api-with-docker-compose), run the following commands from the repository root.
 
@@ -34,13 +38,16 @@ flowchart LR
     M --> H[FastAPI inference]
     R[412 model-ready features] --> H
     H --> S[Risk score and review flag]
-    S -.-> Q[Stored scores and alerts]
-    Q -.-> E
-    E -.-> I[React dashboard]
+    F --> BATCH[Holdout batch scoring]
+    M --> BATCH
+    BATCH --> Q[Stored scores and alerts]
+    Q --> E
+    E --> APT[Alert and analytics API]
+    APT -.-> I[React dashboard]
     classDef done fill:#d1fae5,stroke:#059669,color:#064e3b
     classDef planned fill:#f1f5f9,stroke:#64748b,color:#334155
-    class A,B,C,D,E,F,G,X,M,H,R,S done
-    class Q,I planned
+    class A,B,C,D,E,F,G,X,M,H,R,S,BATCH,Q,APT done
+    class I planned
 ```
 
 Solid arrows show the implemented workflow. Dashed arrows show planned integrations. Inference runs independently of PostgreSQL.
@@ -58,8 +65,8 @@ Solid arrows show the implemented workflow. Dashed arrows show planned integrati
 | 07 — Machine learning | Completed | Baselines, LightGBM and threshold selection |
 | 08 — Evaluation and explainability | Completed | Temporal holdout evaluation, feature importance and SHAP |
 | 09 — Fraud detection API | Completed | Inference, validation, integration tests and Docker Compose |
-| Risk monitoring | Planned | Stored scores and alerts |
-| Dashboard | Planned | React transaction monitoring interface |
+| 10 — Risk scoring and alert management | Completed | Versioned batch scores, review queue, analyst notes and summary metrics |
+| 11 — Dashboard | Planned | React transaction monitoring interface |
 | Deployment | Planned | Continuous integration and deployment |
 
 ## 01 — Project setup
@@ -230,7 +237,7 @@ erDiagram
 | `dw` | Five dimensions, transaction fact and ETL run log |
 | `analytics` | KPI, product risk and daily transaction views |
 
-The fact grain is TransactionID. Relative time is not a calendar timestamp. Test labels remain NULL. Reloads replace staging and facts while reusing dimension keys; the loader uses a database transaction. Risk score and alert facts are deferred until scoring is implemented.
+Each transaction has one fact row keyed by TransactionID. Time is relative. Test labels remain NULL. The loader replaces staging and transaction rows in one database transaction while reusing dimension keys. Score and alert history is retained across reloads. A deferred foreign key requires the loader to restore every scored transaction ID before commit.
 
 ### Validation results
 
@@ -262,6 +269,66 @@ python -m src.models.validate_artifact
 FastAPI loads the classifier and its metadata at startup. Pydantic checks field names, types and ranges before the service restores training order and runs inference. Send preprocessed values with explicit `null` entries for missing data. Raw transaction preprocessing remains a future extension.
 
 See the [API guide](docs/API.md) for local and Docker startup, Python, PowerShell and curl examples, response fields and Turkish validation messages.
+
+## 10 — Batch scoring and review alerts
+
+### Holdout results
+
+The local LightGBM run used a decision threshold of 0.727296, rounded here for display. The threshold was selected on validation data before scoring the holdout.
+
+| Measure | Result |
+|---|---:|
+| Distinct transactions scored | 88,581 |
+| Alerts generated | 2,711 (3.06%) |
+| Alerts with a positive fraud label | 1,436 |
+| False positives | 1,275 |
+| Fraud cases missed | 1,647 |
+| Precision | 52.97% |
+| Recall | 46.58% |
+
+The model flagged 1,436 of 3,083 labeled fraud cases. Analysts would review about 3 in every 100 transactions at this threshold. Repeating the same batch added zero scores and zero alerts.
+
+### Run batch scoring
+
+After [preparing the model](#prepare-the-local-model), run `python -m src.scoring.batch` from the repository root to preview holdout counts without a database connection. The batch reads IDs and features together from the encoded Parquet partitions. It checks every ID and timestamp against the temporal split and excludes identifiers, raw timestamps and labels from inference.
+
+To persist results, first load the [warehouse](#warehouse-setup) and verify that `FRAUDX_DATABASE_URL` points to the intended `fraudx_dw` database. Then run the following command. If the warehouse listens on a different host port, append `--port PORT` with that port number.
+
+```powershell
+python -m src.scoring.batch --write
+```
+
+The batch checks transaction timestamps and amounts against the warehouse. Each transaction has one score per model version. The version depends on the trained file and the decision threshold. PostgreSQL stores the probability, the threshold and a 0–100 risk score. A probability at or above the threshold opens a review alert. No payment is blocked.
+
+Repeating the batch preserves existing alerts, statuses and analyst notes. Conflicting scores for the same version cause a rollback. The review queue includes open and in-review alerts across versions.
+
+```sql
+SELECT alert_id, transaction_id, risk_score, status, model_version
+FROM analytics.alert_queue
+ORDER BY risk_score DESC, alert_id
+LIMIT 20;
+```
+
+### Review alerts
+
+With both services running and scores loaded, use the following read-only requests to check the dashboard totals and the five highest-risk open alerts.
+
+```powershell
+$base = "http://127.0.0.1:8001"
+Invoke-RestMethod "$base/analytics/overview" | ConvertTo-Json
+$page = Invoke-RestMethod "$base/alerts?status=open&limit=5"
+$page.items | Format-Table alert_id, status, risk_score
+```
+
+Use `GET /alerts/{id}` to inspect a decision. Use `PATCH /alerts/{id}` to move an alert to `in_review` or `closed` and append analyst notes. Closed alerts remain accessible by ID. The [API guide](docs/API.md#review-stored-alerts) covers filtering, pagination and updates.
+
+### Verify the workflow
+
+```powershell
+python -m pytest -q tests/test_scoring.py tests/test_alerts.py
+```
+
+The PostgreSQL tests use synthetic transactions and require `FRAUDX_TEST_DATABASE_URL` pointing to a separate empty database named `fraudx_test`. They skip when this variable is unset. Keep local credentials, transaction data, notes and trained artifacts out of Git. The API has no authentication and is intended for local use.
 
 ## Technology stack
 
@@ -295,18 +362,23 @@ Expected local outputs: `data/processed/etl/train/`, `data/processed/etl/test/`,
 
 ### Warehouse setup
 
-Copy `.env.example` to `.env` and configure local credentials. For a fresh warehouse, run `docker compose up -d postgres`. Reuse an existing standalone `fraudx-postgres` container if you have one. Then run:
+Copy `.env.example` to `.env` and replace both `CHANGE_ME` placeholders with the same local password. Set `FRAUDX_DB_PORT` and the port in `FRAUDX_DATABASE_URL` to the same available host port. The default is 5433. The API container uses `postgres:5432` internally.
+
+If adopting a pre-existing `fraudx_pgdata` volume, stop the standalone server first and set `FRAUDX_EXTERNAL_VOLUME=true`. Set `FRAUDX_POSTGRES_CONTAINER` to an unused name if the standalone container still exists. Never run two PostgreSQL servers on the same data volume.
+
+For a new warehouse, start PostgreSQL and load the data after ETL.
 
 ```powershell
+docker compose up -d --wait postgres
 python -m pytest tests/test_warehouse.py -v
 python -m src.warehouse.load
 ```
 
-Connect DBeaver to `127.0.0.1:5433`, database `fraudx_dw`, using your local credentials. See `docs/DATA_WAREHOUSE.md` for details.
+Connect DBeaver to the configured host port (default `127.0.0.1:5433`), database `fraudx_dw`, using your local credentials. See `docs/DATA_WAREHOUSE.md` for details.
 
 ### Fraud detection API with Docker Compose
 
-Run these commands from the repository root. If you do not have a local `.env`, copy `.env.example` to `.env` and set `POSTGRES_PASSWORD`. Compose requires that variable when parsing the warehouse configuration. The API runs independently and receives no database credentials.
+Run these commands from the repository root. If you do not have a local `.env`, copy `.env.example` to `.env` and set `POSTGRES_PASSWORD`. Compose requires that variable when parsing the warehouse configuration. Prediction works without a database connection. The Compose API uses the PostgreSQL service and its password for alert review and analytics.
 
 [Train the model locally](#prepare-the-local-model) before starting the API. Compose mounts `artifacts/models/` read-only. It must contain a trusted matching pair of `lightgbm_model.joblib` and `lightgbm_metadata.json`. The image is built from `backend/` and excludes model files and datasets.
 
@@ -318,7 +390,7 @@ Invoke-RestMethod http://127.0.0.1:8001/health
 
 Open [Swagger UI](http://127.0.0.1:8001/docs) and execute the synthetic example under `POST /predict`. Set `FRAUDX_API_PORT` in `.env` to change the host port. The container listens on port 8000.
 
-Use `docker compose logs --tail 50 api` for startup errors, `docker compose restart api` after replacing both model files and `docker compose stop api` to stop only the API. Use `docker compose up -d --build --wait` for both services on a fresh installation with port 5433 available and no existing standalone `fraudx-postgres` container.
+Use `docker compose logs --tail 50 api` for startup errors, `docker compose restart api` after replacing both model files and `docker compose stop api` to stop only the API. Use `docker compose up -d --build --wait postgres api` for both services. Once the warehouse has scores, follow the [alert review examples](docs/API.md#review-stored-alerts).
 
 ## Dataset and usage restrictions
 
