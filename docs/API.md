@@ -111,6 +111,29 @@ The service preserves missing values and reorders features before prediction. Th
 
 `fraud_probability` is the classifier's positive-class output. `risk_score` equals 100 times that value. The API sets `is_fraud` to true when the **unrounded probability** meets or exceeds `threshold`. The flag suggests review. It does not block a payment.
 
+## Browse transactions
+
+`GET /transactions` returns `items`, filtered `total`, `limit` and `offset`. Each warehouse transaction appears once. The most recent `scored_at` wins, with descending model version as the tie-breaker. Filters apply to that decision. Rows without a score have null prediction, score and model version. Test rows have a null actual label.
+
+| Query parameter | Meaning |
+|---|---|
+| `transaction_id`, `q` | Exact positive ID or a substring of 1–19 digits |
+| `risk` | `low`, `medium`, `high`, `scored` or `unscored` |
+| `label` | `fraud`, `legitimate` or `unknown` based on the source label |
+| `prediction` | `flagged` or `not_flagged`. Both exclude unscored rows. |
+| `sort_by`, `order` | `transaction_id` (default), `transaction_dt`, `transaction_amt` or `risk_score`. Use `asc` or `desc` (default). Nulls come last, ties use ascending ID. |
+| `limit`, `offset` | 1–100 results, default 25. Offset starts at 0. |
+
+High follows each stored decision threshold. Of the remaining scored rows, medium starts at probability 0.24928012302846916, the validation policy for 80% recall in this release. Lower probabilities are low risk. Review this display boundary in `backend/app/transactions.py` when the policy changes.
+
+`GET /transactions/{id}` returns the latest decision, product, device type, identity match, source split and the alert ID and status for that same version, if present. An unknown ID returns 404. Use the alert endpoints to inspect historical reviews or change a status.
+
+```powershell
+$base = "http://127.0.0.1:8001"
+$missed = Invoke-RestMethod "$base/transactions?label=fraud&prediction=not_flagged&sort_by=risk_score"
+if ($missed.total) { Invoke-RestMethod "$base/transactions/$($missed.items[0].transaction_id)" }
+```
+
 ## Review stored alerts
 
 Start PostgreSQL and the API with `docker compose up -d --build --wait postgres api` on a [configured installation](../README.md#warehouse-setup). Populate the warehouse and run [batch scoring](../README.md#10--batch-scoring-and-review-alerts) before reviewing alerts. Local Uvicorn reads `FRAUDX_DATABASE_URL` from the environment or the repository's `.env`. Compose uses the internal PostgreSQL service. If the warehouse is unavailable, database routes return HTTP 503. The health check reports model readiness only.
@@ -125,6 +148,8 @@ Returns `items`, the filtered `total` before pagination, `limit` and `offset`. A
 | `transaction_id` | Positive transaction ID |
 | `model_version` | Exact model version |
 | `min_risk_score`, `max_risk_score` | Inclusive bounds from 0 to 100 |
+| `below_risk_score` | Exclusive upper bound from 0 to 100 |
+| `q`, `sort_by`, `order` | Same choices as transactions. Default order is risk descending, then ascending alert ID. |
 | `limit`, `offset` | 1–100 items per page, default 25. Offset starts at 0. |
 
 ```powershell

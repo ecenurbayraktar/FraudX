@@ -34,7 +34,7 @@ function Hero({ overview, offline }: { overview?: Overview; offline: boolean }) 
             : offline ? "Recorded model results stay available while the live service is away." : "Reading the latest scores from the warehouse."}
         </p>
         <div className="mt-7 flex flex-wrap gap-3">
-          <Button asChild><Link to="/transactions">Review alerts <ArrowRight /></Link></Button>
+          <Button asChild><Link to="/alerts">Review alerts <ArrowRight /></Link></Button>
           <Button asChild variant="outline"><Link to="/prediction"><ScanSearch /> Score a transaction</Link></Button>
         </div>
       </div>
@@ -137,7 +137,7 @@ function HighRiskList({ alerts }: { alerts: Alert[] }) {
         const when = formatRelativeTime(alert.transaction_dt);
         return (
           <motion.li key={alert.alert_id} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.05 }}>
-            <Link to={`/transactions?alert=${alert.alert_id}`} className="flex items-center gap-3.5 rounded-tile px-2 py-3 transition-colors hover:bg-card-2">
+            <Link to={`/alerts?alert=${alert.alert_id}`} className="flex items-center gap-3.5 rounded-tile px-2 py-3 transition-colors hover:bg-card-2">
               <span className="grid size-10 shrink-0 place-items-center rounded-[14px] bg-fraud/14 text-fraud-ink"><ShieldAlert aria-hidden className="size-[18px]" /></span>
               <span className="min-w-0 flex-1">
                 <span className="tnum block text-sm font-semibold"><span className="sr-only">Transaction </span>{alert.transaction_id}</span>
@@ -197,7 +197,7 @@ export default function OverviewPage() {
       <Card className="col-span-12 md:col-span-7 xl:col-span-4">
         <CardHeader title="High-risk transactions" description={<SourceTag live>Open alerts, highest score first</SourceTag>} />
         <DataState query={alerts} skeleton={<Skeleton className="h-72" />}>{(page) => <HighRiskList alerts={page.items} />}</DataState>
-        <Button asChild variant="outline" size="sm" className="mt-4 w-full"><Link to="/transactions">View all alerts</Link></Button>
+        <Button asChild variant="outline" size="sm" className="mt-4 w-full"><Link to="/alerts">View all alerts</Link></Button>
       </Card>
       <Card className="col-span-12 md:col-span-5 xl:col-span-3">
         <CardHeader title="Detection activity" description={<SourceTag live>From the live service</SourceTag>} />

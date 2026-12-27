@@ -34,6 +34,7 @@ function Shell() {
           <Route element={<AppShell />}>
             <Route index element={<OverviewPage />} />
             <Route path="transactions" element={<TransactionsPage />} />
+            <Route path="alerts" element={<TransactionsPage alerts />} />
             <Route path="prediction" element={<PredictionPage />} />
             <Route path="explainability" element={<ExplainabilityPage />} />
             <Route path="performance" element={<PerformancePage />} />

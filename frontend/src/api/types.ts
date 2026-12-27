@@ -19,6 +19,28 @@ export interface AlertDetail extends Alert {
   analyst_note: string | null;
 }
 export interface AlertPage { items: Alert[]; total: number; limit: number; offset: number }
+export interface Transaction {
+  transaction_id: number;
+  transaction_dt: number;
+  transaction_amt: number | null;
+  is_fraud: boolean | null;
+  is_flagged: boolean | null;
+  risk_score: number | null;
+  risk_level: "low" | "medium" | "high" | "unscored";
+  model_version: string | null;
+}
+export interface TransactionDetail extends Transaction {
+  dataset_split: "train" | "test";
+  product_cd: string | null;
+  device_type: string | null;
+  has_identity: boolean;
+  fraud_probability: number | null;
+  threshold: number | null;
+  scored_at: string | null;
+  alert_id: number | null;
+  alert_status: AlertStatus | null;
+}
+export interface TransactionPage { items: Transaction[]; total: number; limit: number; offset: number }
 export interface Overview {
   total_transactions: number;
   scored_transactions: number;

@@ -24,6 +24,9 @@ CREATE TABLE IF NOT EXISTS dw.fact_alert (
         REFERENCES dw.fact_risk_score(transaction_id, model_version)
 );
 
+CREATE INDEX IF NOT EXISTS risk_score_latest
+    ON dw.fact_risk_score (transaction_id, scored_at DESC, model_version DESC);
+
 CREATE INDEX IF NOT EXISTS risk_score_by_model
     ON dw.fact_risk_score (model_version, risk_score DESC);
 

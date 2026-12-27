@@ -2,13 +2,15 @@
 
 FraudX scores financial transactions with LightGBM and gives analysts a queue of alerts to review. The prediction API accepts **412 named features** for one transaction. A separate batch job scores the temporal holdout, saves the results in PostgreSQL and opens alerts for transactions that reach the decision threshold.
 
-**Stage 10 complete** · [Scoring results](#holdout-results) · [Review alerts](docs/API.md#review-stored-alerts) · [API reference](docs/API.md) · [Run with Docker](#fraud-detection-api-with-docker-compose) · [Python example](examples/predict.py)
+**Stage 11.1** · [Dashboard setup](frontend/README.md) · [Browse transactions](docs/API.md#browse-transactions) · [Scoring results](#holdout-results) · [Review alerts](docs/API.md#review-stored-alerts) · [Run with Docker](#fraud-detection-api-with-docker-compose) · [Python example](examples/predict.py)
 
 | Method | Endpoint | Result |
 |---|---|---|
 | GET | `/health` | Service status and model readiness |
 | GET | `/model/info` | Classifier, feature count, best iteration and decision threshold |
 | POST | `/predict` | One prediction from a validated JSON record |
+| GET | `/transactions` | Search, filter and sort all warehouse transactions, including unscored rows |
+| GET | `/transactions/{id}` | Actual label, latest model decision and matching alert |
 | GET | `/alerts` | Filtered, paginated alerts in risk order |
 | GET | `/alerts/{id}` | Alert details and analyst notes |
 | PATCH | `/alerts/{id}` | Change status and append a note |
@@ -42,15 +44,14 @@ flowchart LR
     M --> BATCH
     BATCH --> Q[Stored scores and alerts]
     Q --> E
-    E --> APT[Alert and analytics API]
-    APT -.-> I[React dashboard]
+    E --> APT[Transaction, alert and analytics API]
+    APT --> I[React dashboard]
+    H --> I
     classDef done fill:#d1fae5,stroke:#059669,color:#064e3b
-    classDef planned fill:#f1f5f9,stroke:#64748b,color:#334155
-    class A,B,C,D,E,F,G,X,M,H,R,S,BATCH,Q,APT done
-    class I planned
+    class A,B,C,D,E,F,G,X,M,H,R,S,BATCH,Q,APT,I done
 ```
 
-Solid arrows show the implemented workflow. Dashed arrows show planned integrations. Inference runs independently of PostgreSQL.
+Inference runs independently of PostgreSQL. The dashboard reads warehouse records through FastAPI and loads exported evaluation reports separately.
 
 ## Development roadmap
 
@@ -66,7 +67,8 @@ Solid arrows show the implemented workflow. Dashed arrows show planned integrati
 | 08 — Evaluation and explainability | Completed | Temporal holdout evaluation, feature importance and SHAP |
 | 09 — Fraud detection API | Completed | Inference, validation, integration tests and Docker Compose |
 | 10 — Risk scoring and alert management | Completed | Versioned batch scores, review queue, analyst notes and summary metrics |
-| 11 — Dashboard | Planned | React transaction monitoring interface |
+| 11 — Dashboard | Implemented | React interface for monitoring, scoring and model evaluation |
+| 11.1 — Transaction management | Implemented | All transactions, missed fraud, score details and a separate alert queue |
 | Deployment | Planned | Continuous integration and deployment |
 
 ## 01 — Project setup

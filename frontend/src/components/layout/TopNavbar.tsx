@@ -65,7 +65,7 @@ function Notifications() {
             <h2 className="px-3 pt-2 pb-2 text-sm font-bold">Highest-risk open alerts</h2>
             {top.map((alert) => (
               <Popover.Close asChild key={alert.alert_id}>
-                <Link to={`/transactions?alert=${alert.alert_id}`} className="flex items-center gap-3 rounded-[14px] px-3 py-2.5 transition-colors hover:bg-card-2">
+                <Link to={`/alerts?alert=${alert.alert_id}`} className="flex items-center gap-3 rounded-[14px] px-3 py-2.5 transition-colors hover:bg-card-2">
                   <span aria-hidden className="size-2 shrink-0 rounded-full bg-fraud" />
                   <span className="min-w-0 flex-1">
                     <span className="tnum block text-[13px] font-semibold">Transaction {alert.transaction_id}</span>
@@ -115,7 +115,7 @@ export function TopNavbar() {
         }}
       >
         <Search aria-hidden className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-ink-3" />
-        <input name="q" type="search" inputMode="numeric" aria-label="Search flagged transactions by ID" placeholder="Search transaction ID" className="h-11 w-60 rounded-full border border-line bg-card pr-4 pl-10 text-[13px] shadow-soft transition-[border-color] placeholder:text-ink-3 focus:border-primary focus:outline-none" />
+        <input name="q" pattern="[0-9]{1,19}" maxLength={19} type="search" inputMode="numeric" aria-label="Search transactions by ID" placeholder="Search transaction ID" className="h-11 w-60 rounded-full border border-line bg-card pr-4 pl-10 text-[13px] shadow-soft transition-[border-color] placeholder:text-ink-3 focus:border-primary focus:outline-none" />
       </form>
       <SystemStatus />
       <Notifications />
