@@ -72,7 +72,11 @@ def review_error_message(error: dict) -> str:
         return "Durum open, in_review veya closed olmalı."
     if field == "analyst_note":
         return "Analist notu boşluklar temizlendikten sonra 1–2000 karakter olmalı."
-    if field in {"min_risk_score", "max_risk_score"}:
+    if field == "q":
+        return "İşlem araması 1–19 rakam içermeli."
+    if field in {"risk", "label", "prediction", "order", "sort_by"}:
+        return "Geçersiz seçim. Desteklenen değerler için /docs sayfasına bakın."
+    if field in {"min_risk_score", "max_risk_score", "below_risk_score"}:
         return "Risk skoru 0 ile 100 arasında olmalı."
     if field == "limit":
         return "Sayfa boyutu 1 ile 100 arasında bir tam sayı olmalı."

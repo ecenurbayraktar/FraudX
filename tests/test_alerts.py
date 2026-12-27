@@ -1,6 +1,7 @@
 """Alert HTTP contracts and optional integration with a dedicated empty PostgreSQL database."""
 
 import os
+from pathlib import Path
 from types import SimpleNamespace
 
 import psycopg
@@ -8,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.app import alerts, main
+from backend.app.transactions import MEDIUM_FROM
 from src.scoring.batch import setup_schema
 
 
@@ -28,6 +30,10 @@ def offline(client, monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("url", [
+    "/transactions/0", "/transactions/abc", "/transactions?risk=normal", "/transactions?q=%25",
+    "/transactions?order=bad", "/transactions?sort_by=amount", "/transactions?limit=101",
+    "/transactions?offset=-1", "/transactions?prediction=unknown", "/transactions?label=bad",
+    "/transactions?bad=1", "/alerts?sort_by=wrong", "/alerts?below_risk_score=-1",
     "/alerts/0", "/alerts/abc", "/alerts?status=pending", "/alerts?limit=101",
     "/alerts?offset=-1", "/alerts?min_risk_score=-1", "/alerts?max_risk_score=101",
     "/alerts?min_risk_score=95&max_risk_score=10", "/alerts?transaction_id=0",
@@ -51,7 +57,7 @@ def test_invalid_patch(offline, payload):
 
 
 def test_warehouse_unavailable(offline):
-    for path in ("/alerts", "/alerts/1", "/analytics/overview"):
+    for path in ("/transactions", "/transactions/10", "/alerts", "/alerts/1", "/analytics/overview"):
         assert offline.get(path).status_code == 503
     assert offline.patch("/alerts/1", json={"status": "closed"}).status_code == 503
     assert offline.get("/health").status_code == 200
@@ -70,12 +76,22 @@ def warehouse_api(client, monkeypatch):
         with db.transaction():
             db.execute("CREATE SCHEMA dw")
             db.execute("CREATE SCHEMA analytics")
+            ddl = Path(__file__).resolve().parents[1] / "sql" / "ddl"
+            for name in ("02_create_dimensions.sql", "03_create_facts.sql"):
+                db.execute((ddl / name).read_text(encoding="utf-8"))
             db.execute("""
-                CREATE TABLE dw.fact_transaction (
-                    transaction_id bigint PRIMARY KEY, transaction_dt bigint,
-                    transaction_amt double precision
-                );
-                INSERT INTO dw.fact_transaction VALUES (10, 1, 10), (20, 2, 40), (30, 3, 50)
+                INSERT INTO dw.dim_relative_time DEFAULT VALUES;
+                INSERT INTO dw.dim_card_profile DEFAULT VALUES;
+                INSERT INTO dw.dim_product (product_cd) VALUES ('W');
+                INSERT INTO dw.dim_device (device_type) VALUES ('mobile');
+                INSERT INTO dw.dim_email_domain DEFAULT VALUES;
+                INSERT INTO dw.fact_transaction
+                    (transaction_id, transaction_dt, transaction_amt, dataset_split, is_fraud,
+                     has_identity, relative_time_key, product_key, card_profile_key, device_key,
+                     payer_email_key, recipient_email_key)
+                VALUES (10, 1, 10, 'train', 0, 1, 1, 1, 1, 1, 1, 1),
+                       (20, 2, 40, 'train', 1, 1, 1, 1, 1, 1, 1, 1),
+                       (30, 3, NULL, 'test', NULL, 0, 1, 1, 1, 1, 1, 1)
             """)
             setup_schema(db)
             db.execute("""
@@ -91,6 +107,10 @@ def warehouse_api(client, monkeypatch):
             with db.transaction():
                 db.execute("DROP VIEW analytics.alert_queue")
                 db.execute("DROP TABLE dw.fact_alert, dw.fact_risk_score, dw.fact_transaction")
+                db.execute("""
+                    DROP TABLE dw.etl_run_log, dw.dim_relative_time, dw.dim_card_profile,
+                               dw.dim_product, dw.dim_device, dw.dim_email_domain
+                """)
                 db.execute("DROP SCHEMA analytics, dw")
 
 
@@ -132,3 +152,65 @@ def test_review_notes_and_dashboard(warehouse_api):
     empty = api.get("/analytics/overview?model_version=unknown").json()
     assert empty["total_scores"] == 0 and empty["alert_rate"] is None
     assert empty["average_risk_score"] is None
+
+
+def test_transactions_include_unscored_and_missed_fraud(warehouse_api):
+    api = warehouse_api
+    page = api.get("/transactions?sort_by=risk_score").json()
+    assert page["total"] == 3
+    assert [row["transaction_id"] for row in page["items"]] == [10, 20, 30]
+    assert [row["risk_level"] for row in page["items"]] == ["high", "medium", "unscored"]
+    assert api.get("/transactions?risk=scored").json()["total"] == 2
+    assert api.get("/transactions?risk=high&q=1").json()["total"] == 1
+    missed = api.get("/transactions?label=fraud&prediction=not_flagged").json()
+    assert [row["transaction_id"] for row in missed["items"]] == [20]
+    assert api.get("/transactions?risk=unscored&prediction=not_flagged").json()["total"] == 0
+    assert api.get("/transactions?risk=unscored&label=unknown").json()["total"] == 1
+    unknown = api.get("/transactions/30").json()
+    assert unknown["risk_level"] == "unscored" and unknown["dataset_split"] == "test"
+    assert all(unknown[key] is None for key in (
+        "alert_id", "alert_status", "is_fraud", "is_flagged", "threshold", "risk_score", "model_version",
+    ))
+    assert api.get("/transactions/99").status_code == 404
+    assert api.get("/transactions?offset=3").json()["items"] == []
+    for order, ids in [("asc", [10, 20, 30]), ("desc", [20, 10, 30])]:
+        for offset, expected in enumerate(ids):
+            result = api.get(f"/transactions?sort_by=transaction_amt&order={order}&limit=1&offset={offset}")
+            assert result.json()["items"][0]["transaction_id"] == expected
+
+
+def test_latest_version_before_filter_and_matching_alert(warehouse_api):
+    api = warehouse_api
+    # Both v1 and v2 have the same timestamp. Version breaks the tie.
+    detail = api.get("/transactions/10").json()
+    assert detail["model_version"] == "v2" and detail["alert_id"] == 2
+    assert detail["product_cd"] == "W" and detail["device_type"] == "mobile"
+    assert detail["is_fraud"] is False and detail["is_flagged"] is True
+    with psycopg.connect(os.environ["FRAUDX_TEST_DATABASE_URL"]) as db:
+        db.execute("""
+            INSERT INTO dw.fact_risk_score
+                (transaction_id, model_version, fraud_probability, threshold, scored_at)
+            VALUES (10, 'a', 0, 0.7, now() + interval '1 day')
+        """)
+    item = api.get("/transactions?risk=low&transaction_id=10").json()["items"][0]
+    assert item["risk_score"] == 0 and item["is_flagged"] is False
+    assert api.get("/transactions?risk=high").json()["total"] == 0
+    assert api.get("/transactions/10").json()["alert_id"] is None
+    assert api.get("/alerts?order=asc&q=1").json()["items"][0]["alert_id"] == 1
+    assert api.get("/alerts?below_risk_score=95").json()["total"] == 1
+    assert api.get("/alerts?q=20").json()["total"] == 0
+
+
+def test_risk_boundaries_and_stable_ties(warehouse_api):
+    with psycopg.connect(os.environ["FRAUDX_TEST_DATABASE_URL"]) as db:
+        db.execute("""
+            INSERT INTO dw.fact_risk_score
+                (transaction_id, model_version, fraud_probability, threshold, scored_at)
+            VALUES (10, 'new', %s, 0.7, now() + interval '1 day'),
+                   (20, 'new', %s, 0.7, now() + interval '1 day'),
+                   (30, 'new', 0.7, 0.7, now() + interval '1 day')
+        """, (MEDIUM_FROM, MEDIUM_FROM))
+    result = warehouse_api.get("/transactions?risk=medium&sort_by=risk_score&limit=1&offset=1").json()
+    assert result["total"] == 2 and result["items"][0]["transaction_id"] == 20
+    high = warehouse_api.get("/transactions?risk=high&label=unknown").json()
+    assert high["items"][0]["is_flagged"] is True

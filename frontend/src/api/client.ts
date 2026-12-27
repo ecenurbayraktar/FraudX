@@ -8,6 +8,8 @@ export class ApiError extends Error {
   }
 }
 
+export class MissingExportError extends ApiError {}
+
 const BASE = import.meta.env.VITE_API_BASE ?? "/api";
 
 export async function api<T>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
@@ -41,6 +43,6 @@ export async function loadExport<K extends keyof ExportFiles>(name: K): Promise<
   const response = await fetch(`${import.meta.env.BASE_URL}data/${name}.json`);
   // The dev server answers unknown paths with index.html, so the content type decides.
   if (!response.ok || !response.headers.get("content-type")?.includes("json"))
-    throw new ApiError("This result has not been exported yet.", 404);
+    throw new MissingExportError("This result has not been exported yet.", 404);
   return response.json();
 }

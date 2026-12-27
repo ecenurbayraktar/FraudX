@@ -22,15 +22,41 @@ Risk = Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)]
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 
-class AlertFilters(BaseModel):
+SortKey = Literal["transaction_id", "transaction_dt", "transaction_amt", "risk_score"]
+
+
+class PageFilters(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    q: str | None = Field(default=None, pattern=r"^[0-9]{1,19}$")
+    sort_by: SortKey = "risk_score"
+    order: Literal["asc", "desc"] = "desc"
+    limit: int = Field(default=25, ge=1, le=100)
+    offset: int = Field(default=0, ge=0, le=2**31 - 1)
+
+    def search_conditions(self) -> tuple[list[str], list]:
+        if self.q:
+            return ["t.transaction_id::text LIKE %s"], ["%" + self.q + "%"]
+        return [], []
+
+    def order_by(self, tie_breaker: str) -> str:
+        column = {
+            "transaction_id": "t.transaction_id", "transaction_dt": "t.transaction_dt",
+            "transaction_amt": "t.transaction_amt", "risk_score": "s.risk_score",
+        }[self.sort_by]
+        direction = "ASC" if self.order == "asc" else "DESC"
+        order = f" ORDER BY {column} {direction}"
+        if self.sort_by in {"transaction_amt", "risk_score"}:
+            order += " NULLS LAST"
+        return order if column == tie_breaker else order + ", " + tie_breaker
+
+
+class AlertFilters(PageFilters):
     status: Status | None = None
     transaction_id: int | None = Field(default=None, gt=0, le=2**63 - 1)
     model_version: Version | None = None
     min_risk_score: Risk | None = None
     max_risk_score: Risk | None = None
-    limit: int = Field(default=25, ge=1, le=100)
-    offset: int = Field(default=0, ge=0, le=2**31 - 1)
+    below_risk_score: Risk | None = None
 
     @model_validator(mode="after")
     def valid_bounds(self) -> Self:
@@ -136,14 +162,14 @@ def read_alert(db, alert_id: int) -> AlertDetail:
 @router.get("/alerts", tags=["Alerts"])
 def list_alerts(filters: Annotated[AlertFilters, Query()]) -> AlertPage:
     """List all statuses, highest risk first. Risk bounds are inclusive."""
-    conditions = []
-    values = []
+    conditions, values = filters.search_conditions()
     for predicate, value in (
         ("a.status = %s", filters.status),
         ("a.transaction_id = %s", filters.transaction_id),
         ("a.model_version = %s", filters.model_version),
         ("s.risk_score >= %s", filters.min_risk_score),
         ("s.risk_score <= %s", filters.max_risk_score),
+        ("s.risk_score < %s", filters.below_risk_score),
     ):
         if value is not None:
             conditions.append(predicate)
@@ -153,7 +179,7 @@ def list_alerts(filters: Annotated[AlertFilters, Query()]) -> AlertPage:
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         total = db.execute("SELECT count(*) AS total " + source, values).fetchone()["total"]
         rows = db.execute(
-            "SELECT " + FIELDS + source + " ORDER BY s.risk_score DESC, a.alert_id LIMIT %s OFFSET %s",
+            "SELECT " + FIELDS + source + filters.order_by("a.alert_id") + " LIMIT %s OFFSET %s",
             [*values, filters.limit, filters.offset],
         ).fetchall()
     return AlertPage(items=rows, total=total, limit=filters.limit, offset=filters.offset)

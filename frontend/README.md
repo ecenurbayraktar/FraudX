@@ -34,13 +34,19 @@ The dev server passes `/api` to `http://127.0.0.1:8001`, because the API sends n
 
 A real deployment needs a web server that serves `dist/`, returns `index.html` for unknown paths and passes `/api` to FastAPI without the `/api` prefix.
 
+## Transactions and Alerts
+
+Open **Transactions** to browse all warehouse IDs. Filter by score band, actual label or model decision. **Show missed fraud** selects labeled fraud with a negative prediction. The latest score determines each row. Select a row for details and follow the alert link to review that specific decision.
+
+**Alerts** retains reviews across all model versions. Both screens request 20 rows at a time. The server searches, sorts and filters before pagination. The URL preserves the filters, page and open record.
+
 ## Where the numbers come from
 
 There is no demonstration data. A result that cannot be loaded is shown as unavailable.
 
 | Source | Used for |
 | --- | --- |
-| Live API | Service status, warehouse totals, alerts, status changes, notes, new predictions |
+| Live API | Service status, warehouse totals, transactions, alerts, status changes, notes, new predictions |
 | `public/data/`, written by the export script | Recorded metrics, curves, threshold policies, SHAP and gain importance, daily totals |
 
 `scripts/export_data.py` reads the local reports, model and validation and holdout data, and changes none of them. It rescores both sets to draw the curves, and stops if its holdout PR-AUC or ROC-AUC differs from the recorded report. It writes totals only, with no transaction rows or IDs. Add `--reports-only` to skip the model. The output is ignored by Git, so run the script again after retraining. It is copied into `dist/` at build time.
@@ -81,9 +87,7 @@ Animation follows the device's reduced motion setting. Settings can override it.
 
 | Missing | Effect in the dashboard |
 | --- | --- |
-| A list of all transactions | Transactions shows flagged ones only |
 | SHAP for stored or new transactions | Only the two recorded examples have SHAP values |
-| Paging and sorting beyond the alert limit | The page loads up to 10,000 alerts and sorts them in the browser |
 | Saved Logistic Regression results | Shown as "Not recorded", because the script only prints them |
 | A setting for the threshold | Threshold analysis is a what-if view and changes nothing |
 | Accounts and sign-in | Anyone who can open the dashboard can change alerts, so keep it on a trusted network |

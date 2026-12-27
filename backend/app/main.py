@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from .alerts import router as alert_router
 from .inference import FraudInferenceService
+from .transactions import router as transaction_router
 from .validation import PredictionRequest, build_feature_model, validation_error_handler
 
 
@@ -47,7 +48,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="FraudX Fraud Detection API",
-    version="0.2.0",
+    version="0.3.0",
     description="Score transactions, review stored alerts and monitor warehouse metrics.",
     lifespan=lifespan,
 )
@@ -55,6 +56,7 @@ app = FastAPI(
 
 app.add_exception_handler(RequestValidationError, validation_error_handler)
 app.include_router(alert_router)
+app.include_router(transaction_router)
 
 
 @app.get("/health", tags=["Service"])

@@ -1,6 +1,6 @@
 import { CloudOff, FileQuestion, RotateCw } from "lucide-react";
 import type { ReactNode } from "react";
-import { ApiError } from "@/api/client";
+import { ApiError, MissingExportError } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/utils/cn";
 
@@ -28,6 +28,8 @@ interface Query<T> {
 export function DataState<T>({ query, skeleton, children }: { query: Query<T>; skeleton: ReactNode; children: (data: T) => ReactNode }) {
   if (query.data !== undefined) return children(query.data);
   if (!query.error) return <div role="status" aria-label="Loading">{skeleton}</div>;
+  if (query.error instanceof ApiError && query.error.status === 404 && !(query.error instanceof MissingExportError))
+    return <EmptyState title={query.error.message} />;
   if (query.error instanceof ApiError && query.error.status === 404)
     return (
       <EmptyState title="Not exported yet">
