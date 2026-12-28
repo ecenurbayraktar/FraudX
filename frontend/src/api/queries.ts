@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, loadExport } from "./client";
+import type { Analytics } from "./types";
 import type { TransactionPage, TransactionDetail, AlertDetail, AlertPage, AlertStatus, ExportFiles, Health, ModelInfo, Overview, Prediction } from "./types";
 import type { FeatureVector } from "@/utils/features";
 
@@ -11,6 +12,12 @@ export const useModelInfo = () =>
 
 export const useOverview = () =>
   useQuery({ queryKey: ["overview"], queryFn: ({ signal }) => api<Overview>("/analytics/overview", { signal }) });
+
+export const useAnalytics = <K extends keyof Analytics>(name: K) =>
+  useQuery({
+    queryKey: ["analytics", name],
+    queryFn: ({ signal }) => api<Analytics[K]>(`/analytics/${name}`, { signal }),
+  });
 
 export const useTopAlerts = (limit: number) =>
   useQuery({

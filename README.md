@@ -2,7 +2,7 @@
 
 FraudX scores financial transactions with LightGBM and gives analysts a queue of alerts to review. The prediction API accepts **412 named features** for one transaction. A separate batch job scores the temporal holdout, saves the results in PostgreSQL and opens alerts for transactions that reach the decision threshold.
 
-**Stage 11.1** · [Dashboard setup](frontend/README.md) · [Browse transactions](docs/API.md#browse-transactions) · [Scoring results](#holdout-results) · [Review alerts](docs/API.md#review-stored-alerts) · [Run with Docker](#fraud-detection-api-with-docker-compose) · [Python example](examples/predict.py)
+**Stage 11.2** · [Dashboard setup](frontend/README.md) · [Explore fraud and data quality](docs/API.md#fraud-analytics-and-data-quality) · [Browse transactions](docs/API.md#browse-transactions) · [Scoring results](#holdout-results) · [Review alerts](docs/API.md#review-stored-alerts) · [Run with Docker](#fraud-detection-api-with-docker-compose)
 
 | Method | Endpoint | Result |
 |---|---|---|
@@ -15,6 +15,9 @@ FraudX scores financial transactions with LightGBM and gives analysts a queue of
 | GET | `/alerts/{id}` | Alert details and analyst notes |
 | PATCH | `/alerts/{id}` | Change status and append a note |
 | GET | `/analytics/overview` | Warehouse totals, risk scores and alerts by status |
+| GET | `/analytics/trends` | Labeled totals, relative days and hours |
+| GET | `/analytics/segments` | Fraud by product, device, payer domain, amount and latest risk |
+| GET | `/analytics/quality` | Missing fields, identity coverage and warehouse load history |
 
 To try the API after [preparing the model](#prepare-the-local-model) and [configuring Compose](#fraud-detection-api-with-docker-compose), run the following commands from the repository root.
 
@@ -69,6 +72,7 @@ Inference runs independently of PostgreSQL. The dashboard reads warehouse record
 | 10 — Risk scoring and alert management | Completed | Versioned batch scores, review queue, analyst notes and summary metrics |
 | 11 — Dashboard | Implemented | React interface for monitoring, scoring and model evaluation |
 | 11.1 — Transaction management | Implemented | All transactions, missed fraud, score details and a separate alert queue |
+| 11.2 — Fraud Analytics and Data Insights | Implemented | Labeled fraud trends, segment comparisons, source checks and load reconciliation |
 | Deployment | Planned | Continuous integration and deployment |
 
 ## 01 — Project setup
@@ -204,6 +208,8 @@ Missing values are preserved; numeric features retain float64 precision where ap
 The full training and test datasets were processed successfully. Parquet row counts matched the source transaction counts for both splits, identity coverage was preserved, and the training fraud count remained unchanged. All five ETL unit tests passed (join, duplicate detection, target validation, identity headers and normalization). Generated datasets and quality reports remain local and are excluded from Git. These checks do not constitute exhaustive integration or model validation.
 
 ## 05 — PostgreSQL data warehouse
+
+The [SQL views](sql/analytics) summarize transaction volume, product risk and daily activity. The [dashboard queries](backend/app/analytics.py) also analyze relative hours, device type, payer domain, transaction amount, latest model risk, missing values, identity coverage and committed load history. They run against existing warehouse tables without a reload.
 
 **Status: completed and validated locally.** PostgreSQL runs in Docker with persistent storage and a loopback-only port. DBeaver provides SQL exploration. The Python loader projects selected analytical columns from Parquet into staging using PostgreSQL COPY, then populates dimensions and transaction facts through SQL transformations. Full ML features remain in Parquet.
 

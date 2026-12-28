@@ -40,14 +40,22 @@ Open **Transactions** to browse all warehouse IDs. Filter by score band, actual 
 
 **Alerts** retains reviews across all model versions. Both screens request 20 rows at a time. The server searches, sorts and filters before pagination. The URL preserves the filters, page and open record.
 
+## Fraud Analytics and Data Insights
+
+Open **Fraud Analytics** at `/analytics` to switch between daily and hourly results, compare volume, amount and fraud rate, or inspect each chart as a table. All figures on this page use labeled rows. The risk breakdown follows the latest stored decision per transaction. Check group size when comparing rates, particularly for rare payer domains.
+
+Open **Data Insights** at `/data-insights` for warehouse checks. The split selector changes the totals, identity coverage and missing-field analysis. Load history always compares both splits. The warehouse enforces unique transaction IDs. The separate source audit checks the original CSV files before loading.
+
+After upgrading, rebuild the API with `docker compose up -d --build --wait postgres api`. Run `python frontend/scripts/export_data.py --reports-only` from the repository root to refresh the optional source audit from `reports/data_quality/primary_key_validation.csv` and `missing_value_summary.csv`. These files come from the data understanding notebook. Database queries still run when exports are unavailable.
+
 ## Where the numbers come from
 
 There is no demonstration data. A result that cannot be loaded is shown as unavailable.
 
 | Source | Used for |
 | --- | --- |
-| Live API | Service status, warehouse totals, transactions, alerts, status changes, notes, new predictions |
-| `public/data/`, written by the export script | Recorded metrics, curves, threshold policies, SHAP and gain importance, daily totals |
+| Live API | Service status, warehouse totals, transactions, alerts, status changes, notes, new predictions, fraud analytics and load checks |
+| `public/data/`, written by the export script | Recorded metrics, curves, threshold policies, SHAP and gain importance, Overview daily totals and source audit |
 
 `scripts/export_data.py` reads the local reports, model and validation and holdout data, and changes none of them. It rescores both sets to draw the curves, and stops if its holdout PR-AUC or ROC-AUC differs from the recorded report. It writes totals only, with no transaction rows or IDs. Add `--reports-only` to skip the model. The output is ignored by Git, so run the script again after retraining. It is copied into `dist/` at build time.
 

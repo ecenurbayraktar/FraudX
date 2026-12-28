@@ -39,7 +39,7 @@ export function ChartCard({ title, description, action, table, className, childr
   );
 }
 
-function DataTable({ columns, rows, caption }: TableData & { caption: string }) {
+export function DataTable({ columns, rows, caption }: TableData & { caption: string }) {
   return (
     <div className="max-h-80 overflow-auto rounded-[14px] border border-line" tabIndex={0} role="region" aria-label={`${caption}, table`}>
       <table className="tnum w-full text-[13px]">

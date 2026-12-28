@@ -183,6 +183,23 @@ This operation writes to PostgreSQL. Choose a demo alert before trying it in Swa
 
 The response contains the updated detail. Omitted fields retain their existing values. Each new note is trimmed, must contain 1–2,000 characters and is appended on a new line. Sending the same note twice appends it twice. Empty updates, null values and unknown fields return 422. A closed alert remains available by ID and in the list with `status=closed`.
 
+## Fraud analytics and data quality
+
+All three endpoints are read-only. The first two include only transactions with a known source label. Each group contains `transactions`, `fraud_count`, `fraud_rate` (a fraction from 0 to 1), `total_amount` and `fraud_amount`. Sums ignore missing amounts and return null when no amount is available. A fraud amount measures transaction volume, not realized loss.
+
+| Route | Fields and interpretation |
+|---|---|
+| `GET /analytics/trends` | `total`, `daily` and `hourly`. Relative day uses whole 86,400-second intervals. Hours 0–23 combine observations across days. Only observed periods appear. An empty population returns empty arrays and a null rate. |
+| `GET /analytics/segments` | `product`, `device`, `payer_domain`, `amount` and `risk` each cover the labeled population once. Missing dimensions appear as Unknown. Amount bins start at 25, 50, 100, 250, 500, 1,000 and 2,500, inclusive. Risk follows the latest decision from the transaction explorer and includes unscored rows. |
+| `GET /analytics/quality` | `splits` covers both train and test with labeled, matched, duplicate and missing counts. `loads` contains up to five committed loads, newest first. `matches_last_load` compares current counts for each split with the last committed load and is null without history. Failed attempts leave no committed row. |
+
+```powershell
+$base = "http://127.0.0.1:8001"
+(Invoke-RestMethod "$base/analytics/trends").total
+(Invoke-RestMethod "$base/analytics/segments").product | Format-Table
+(Invoke-RestMethod "$base/analytics/quality").splits | Format-Table
+```
+
 ### GET /analytics/overview
 
 ```powershell

@@ -24,7 +24,7 @@ function MobileMenu() {
               <motion.div className="fixed inset-0 z-40 bg-[#20243a]/35 backdrop-blur-sm" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
             </Dialog.Overlay>
             <Dialog.Content asChild aria-describedby={undefined}>
-              <motion.div className="fixed inset-y-0 left-0 z-50 w-[min(300px,86vw)] rounded-r-[28px] bg-bg p-5 shadow-lift" initial={{ x: "-100%" }} animate={{ x: 0 }} exit={{ x: "-100%" }} transition={{ type: "spring", stiffness: 340, damping: 36 }}>
+              <motion.div className="fixed inset-y-0 left-0 z-50 w-[min(300px,86vw)] overflow-y-auto rounded-r-[28px] bg-bg p-5 shadow-lift" initial={{ x: "-100%" }} animate={{ x: 0 }} exit={{ x: "-100%" }} transition={{ type: "spring", stiffness: 340, damping: 36 }}>
                 <Dialog.Title className="sr-only">Menu</Dialog.Title>
                 <div className="mb-7 flex items-center justify-between">
                   <Logo />

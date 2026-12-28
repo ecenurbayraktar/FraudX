@@ -52,6 +52,36 @@ export interface Overview {
   closed_alerts: number;
   alert_rate: number | null;
 }
+export interface Summary {
+  transactions: number;
+  fraud_count: number;
+  fraud_rate: number | null;
+  total_amount: number | null;
+  fraud_amount: number | null;
+}
+export interface Period extends Summary { period: number }
+export interface Segment extends Summary { name: string }
+export type Segments = Record<"product" | "device" | "payer_domain" | "amount" | "risk", Segment[]>;
+export interface SplitQuality {
+  split: "train" | "test";
+  transactions: number;
+  duplicate_ids: number;
+  labeled: number;
+  identity_matches: number;
+  missing_amount: number;
+  missing_product: number;
+  missing_device: number;
+  missing_payer_domain: number;
+}
+export interface Analytics {
+  trends: { total: Summary; daily: Period[]; hourly: Period[] };
+  segments: Segments;
+  quality: {
+    splits: SplitQuality[];
+    loads: { run_id: number; loaded_at: string; train_rows: number; test_rows: number }[];
+    matches_last_load: boolean | null;
+  };
+}
 export interface Health { status: string; model_loaded: boolean }
 export interface ModelInfo { model_type: string; feature_count: number; best_iteration: number; threshold: number }
 export interface Prediction { fraud_probability: number; risk_score: number; threshold: number; is_fraud: boolean }
@@ -79,6 +109,10 @@ export interface LocalExample {
   top_contributions_raw_score: { feature: string; shap_value: number }[];
 }
 export interface ExportFiles {
+  source_quality: {
+    dataset: string; total_records: number; missing_ids: number; duplicate_ids: number;
+    total_columns: number; columns_with_missing: number; columns_above_50_percent: number;
+  }[];
   manifest: { exported_at: string; available: string[] };
   holdout_metrics: HoldoutMetrics;
   threshold_policies: ThresholdPolicy[];

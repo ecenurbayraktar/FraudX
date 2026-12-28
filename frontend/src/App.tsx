@@ -10,6 +10,8 @@ import { PreferencesProvider, usePreferences } from "@/state/preferences";
 
 const OverviewPage = lazy(() => import("@/pages/OverviewPage"));
 const TransactionsPage = lazy(() => import("@/pages/TransactionsPage"));
+const AnalyticsPage = lazy(() => import("@/pages/AnalyticsPage"));
+const DataInsightsPage = lazy(() => import("@/pages/DataInsightsPage"));
 const PredictionPage = lazy(() => import("@/pages/PredictionPage"));
 const ExplainabilityPage = lazy(() => import("@/pages/ExplainabilityPage"));
 const PerformancePage = lazy(() => import("@/pages/PerformancePage"));
@@ -35,6 +37,8 @@ function Shell() {
             <Route index element={<OverviewPage />} />
             <Route path="transactions" element={<TransactionsPage />} />
             <Route path="alerts" element={<TransactionsPage alerts />} />
+            <Route path="analytics" element={<AnalyticsPage />} />
+            <Route path="data-insights" element={<DataInsightsPage />} />
             <Route path="prediction" element={<PredictionPage />} />
             <Route path="explainability" element={<ExplainabilityPage />} />
             <Route path="performance" element={<PerformancePage />} />

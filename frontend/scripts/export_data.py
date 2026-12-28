@@ -46,6 +46,25 @@ def local_examples(path):
     return [{key: row[key] for key in keep} for row in read_json(path)]
 
 
+def source_quality(path):
+    """Join aggregate audits by file name. Only publish counters for known source files."""
+    missing = {row["dataset"]: row for row in read_table(path / "missing_value_summary.csv")}
+    keys = {row["dataset"]: row for row in read_table(path / "primary_key_validation.csv")}
+    results = []
+    for split in ("train", "test"):
+        for table in ("transaction", "identity"):
+            name = f"{split}_{table}.csv"
+            if name not in keys or name not in missing:
+                continue
+            results.append({
+                "dataset": name,
+                **{key: int(keys[name][key]) for key in ("total_records", "missing_ids", "duplicate_ids")},
+                **{key: int(missing[name][key]) for key in
+                   ("total_columns", "columns_with_missing", "columns_above_50_percent")},
+            })
+    return results
+
+
 REPORTS = {
     "holdout_metrics": (METRICS / "final_holdout_metrics.json", read_json),
     "threshold_policies": (METRICS / "threshold_policies.json", read_json),
@@ -139,6 +158,12 @@ def main():
         else:
             (OUT / f"{name}.json").unlink(missing_ok=True)
             print("skipped", name, "- missing", path.relative_to(ROOT))
+
+    audit = ROOT / "reports/data_quality"
+    if all((audit / file).is_file() for file in ("missing_value_summary.csv", "primary_key_validation.csv")):
+        publish("source_quality", source_quality(audit))
+    else:
+        (OUT / "source_quality.json").unlink(missing_ok=True)
 
     beeswarm = ROOT / "reports/figures/shap_global_beeswarm.png"
     if beeswarm.is_file():

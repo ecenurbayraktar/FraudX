@@ -16,7 +16,7 @@ export function Logo({ compact }: { compact?: boolean }) {
 
 export function NavItems({ compact, onNavigate, group }: { compact?: boolean; onNavigate?: () => void; group: string }) {
   return (
-    <nav aria-label="Main" className="flex flex-col gap-1">
+    <nav aria-label="Main" className="flex min-h-0 flex-col gap-1 overflow-y-auto p-1">
       {NAVIGATION.map(({ to, label, icon: Icon }) => (
         <NavLink
           key={to}
@@ -26,7 +26,7 @@ export function NavItems({ compact, onNavigate, group }: { compact?: boolean; on
           title={compact ? label : undefined}
           className={({ isActive }) =>
             cn(
-              "group relative flex h-11 items-center gap-3 rounded-[15px] px-3.5 text-sm font-semibold transition-colors",
+              "group relative flex h-11 shrink-0 items-center gap-3 rounded-[15px] px-3.5 text-sm font-semibold transition-colors",
               isActive ? "text-ink" : "text-ink-2 hover:text-ink",
               compact && "justify-center px-0",
             )

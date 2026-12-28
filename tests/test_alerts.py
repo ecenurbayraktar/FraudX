@@ -57,7 +57,8 @@ def test_invalid_patch(offline, payload):
 
 
 def test_warehouse_unavailable(offline):
-    for path in ("/transactions", "/transactions/10", "/alerts", "/alerts/1", "/analytics/overview"):
+    for path in ("/transactions", "/transactions/10", "/alerts", "/alerts/1", "/analytics/overview",
+                 "/analytics/trends", "/analytics/segments", "/analytics/quality"):
         assert offline.get(path).status_code == 503
     assert offline.patch("/alerts/1", json={"status": "closed"}).status_code == 503
     assert offline.get("/health").status_code == 200
@@ -214,3 +215,56 @@ def test_risk_boundaries_and_stable_ties(warehouse_api):
     assert result["total"] == 2 and result["items"][0]["transaction_id"] == 20
     high = warehouse_api.get("/transactions?risk=high&label=unknown").json()
     assert high["items"][0]["is_flagged"] is True
+
+
+def test_labeled_analytics_and_latest_scores(warehouse_api):
+    api = warehouse_api
+    with psycopg.connect(os.environ["FRAUDX_TEST_DATABASE_URL"]) as db:
+        db.execute("UPDATE dw.fact_transaction SET transaction_dt = 90000 WHERE transaction_id = 20")
+    trends = api.get("/analytics/trends").json()
+    assert trends["total"] == dict(transactions=2, fraud_count=1, fraud_rate=0.5,
+                                   total_amount=50, fraud_amount=40)
+    for key in ("daily", "hourly"):
+        assert [r["period"] for r in trends[key]] == [0, 1]
+        assert [r["fraud_rate"] for r in trends[key]] == [0, 1]
+    segments = api.get("/analytics/segments").json()
+    for rows in segments.values():
+        assert sum(r["transactions"] for r in rows) == 2
+        assert sum(r["fraud_count"] for r in rows) == 1
+    assert segments["payer_domain"][0]["name"] == "Unknown"
+    assert segments["product"][0]["name"] == "W"
+    assert segments["device"][0]["name"] == "mobile"
+    assert [r["name"] for r in segments["amount"]] == ["Under 25", "25 to <50"]
+    assert {r["name"]: r["fraud_count"] for r in segments["risk"]} == {"high": 0, "medium": 1}
+
+
+def test_quality_load_reconciliation(warehouse_api):
+    api = warehouse_api
+    quality = api.get("/analytics/quality").json()
+    assert quality["matches_last_load"] is None and quality["loads"] == []
+    train, test = quality["splits"]
+    assert train["transactions"] == train["identity_matches"] == train["labeled"] == 2
+    assert test["labeled"] == test["identity_matches"] == test["duplicate_ids"] == 0
+    assert test["missing_amount"] == test["missing_payer_domain"] == 1
+    with psycopg.connect(os.environ["FRAUDX_TEST_DATABASE_URL"], autocommit=True) as db:
+        db.execute("INSERT INTO dw.etl_run_log(train_rows, test_rows) VALUES (2, 1)")
+        assert api.get("/analytics/quality").json()["matches_last_load"] is True
+        db.execute("INSERT INTO dw.etl_run_log(train_rows, test_rows) VALUES (1, 2)")
+    result = api.get("/analytics/quality").json()
+    assert result["matches_last_load"] is False
+    assert [load["run_id"] for load in result["loads"]] == [2, 1]
+
+
+def test_no_labels_or_scores(warehouse_api):
+    with psycopg.connect(os.environ["FRAUDX_TEST_DATABASE_URL"], autocommit=True) as db:
+        db.execute("DELETE FROM dw.fact_alert")
+        db.execute("DELETE FROM dw.fact_risk_score")
+        db.execute("UPDATE dw.fact_transaction SET transaction_amt = NULL")
+        groups = warehouse_api.get("/analytics/segments").json()
+        assert groups["risk"][0]["name"] == "unscored"
+        assert groups["amount"][0]["total_amount"] is None
+        db.execute("DELETE FROM dw.fact_transaction WHERE dataset_split = 'train'")
+    assert not any(warehouse_api.get("/analytics/segments").json().values())
+    trends = warehouse_api.get("/analytics/trends").json()
+    assert trends["daily"] == trends["hourly"] == []
+    assert trends["total"]["fraud_rate"] is None and trends["total"]["transactions"] == 0
