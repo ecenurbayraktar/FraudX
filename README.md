@@ -2,13 +2,15 @@
 
 FraudX scores financial transactions with LightGBM and gives analysts a queue of alerts to review. The prediction API accepts **412 named features** for one transaction. A separate batch job scores the temporal holdout, saves the results in PostgreSQL and opens alerts for transactions that reach the decision threshold.
 
-**Stage 11.2** · [Dashboard setup](frontend/README.md) · [Explore fraud and data quality](docs/API.md#fraud-analytics-and-data-quality) · [Browse transactions](docs/API.md#browse-transactions) · [Scoring results](#holdout-results) · [Review alerts](docs/API.md#review-stored-alerts) · [Run with Docker](#fraud-detection-api-with-docker-compose)
+**Stage 11.3** · [Dashboard setup](frontend/README.md) · [Explain a decision](docs/API.md#explain-a-decision) · [Explore fraud and data quality](docs/API.md#fraud-analytics-and-data-quality) · [Browse transactions](docs/API.md#browse-transactions) · [Scoring results](#holdout-results) · [Review alerts](docs/API.md#review-stored-alerts) · [Run with Docker](#fraud-detection-api-with-docker-compose)
 
 | Method | Endpoint | Result |
 |---|---|---|
 | GET | `/health` | Service status and model readiness |
 | GET | `/model/info` | Classifier, feature count, best iteration and decision threshold |
 | POST | `/predict` | One prediction from a validated JSON record |
+| POST | `/explain` | Prediction and local TreeSHAP contributions for the same input |
+| GET | `/transactions/{id}/explanation` | Reproduce and explain a stored decision |
 | GET | `/transactions` | Search, filter and sort all warehouse transactions, including unscored rows |
 | GET | `/transactions/{id}` | Actual label, latest model decision and matching alert |
 | GET | `/alerts` | Filtered, paginated alerts in risk order |
@@ -18,6 +20,7 @@ FraudX scores financial transactions with LightGBM and gives analysts a queue of
 | GET | `/analytics/trends` | Labeled totals, relative days and hours |
 | GET | `/analytics/segments` | Fraud by product, device, payer domain, amount and latest risk |
 | GET | `/analytics/quality` | Missing fields, identity coverage and warehouse load history |
+| GET | `/analytics/errors` | False positives and negatives across scored, labeled transactions by product |
 
 To try the API after [preparing the model](#prepare-the-local-model) and [configuring Compose](#fraud-detection-api-with-docker-compose), run the following commands from the repository root.
 
@@ -73,6 +76,7 @@ Inference runs independently of PostgreSQL. The dashboard reads warehouse record
 | 11 — Dashboard | Implemented | React interface for monitoring, scoring and model evaluation |
 | 11.1 — Transaction management | Implemented | All transactions, missed fraud, score details and a separate alert queue |
 | 11.2 — Fraud Analytics and Data Insights | Implemented | Labeled fraud trends, segment comparisons, source checks and load reconciliation |
+| 11.3 — Advanced explainability | Implemented | Local TreeSHAP for predictions and stored scores, validation comparison and error review |
 | Deployment | Planned | Continuous integration and deployment |
 
 ## 01 — Project setup

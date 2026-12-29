@@ -79,7 +79,7 @@ function CategoryField({ name, label, mapping, value, onChange }: { name: string
   );
 }
 
-interface Props { template: FeatureVector; pending: boolean; onChange: () => void; onSubmit: (features: FeatureVector, edited: string[]) => void }
+interface Props { template: FeatureVector; pending: boolean; onChange: () => void; onSubmit: (features: FeatureVector) => void }
 
 export function PredictionPanel({ template, pending, onChange, onSubmit }: Props) {
   const mappings = useExport("frequency_mappings");
@@ -128,7 +128,7 @@ export function PredictionPanel({ template, pending, onChange, onSubmit }: Props
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          if (!invalid.length) onSubmit(features, names.filter((name) => features[name] !== template[name] && name !== "TransactionAmt_log"));
+          if (!invalid.length) onSubmit(features);
         }}
         className="space-y-8"
       >

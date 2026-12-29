@@ -1,8 +1,11 @@
 
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
+if __package__:
+    from .validation_report import save_validation
+else:
+    from validation_report import save_validation
 
 from sklearn.dummy import DummyClassifier
 from sklearn.metrics import (
@@ -26,12 +29,13 @@ def load_split(split: str):
         raise ValueError(f"No data found for split: {split}")
 
     df = pd.concat(
-        [pd.read_parquet(file) for file in files],
+        [pd.read_parquet(file, columns=["isFraud"]) for file in files],
         ignore_index=True,
     )
 
     y = df["isFraud"]
-    X = df.drop(columns=["isFraud"])
+    # A majority baseline only needs the number of rows.
+    X = pd.DataFrame({"constant": 0}, index=y.index)
 
     return X, y
 
@@ -48,6 +52,7 @@ def main():
 
     predictions = model.predict(X_val)
     probabilities = model.predict_proba(X_val)[:, 1]
+    save_validation("baseline", y_val, probabilities)
 
     print("\n=== BASELINE RESULTS ===")
 

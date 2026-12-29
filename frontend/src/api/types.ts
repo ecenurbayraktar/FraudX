@@ -74,6 +74,7 @@ export interface SplitQuality {
   missing_payer_domain: number;
 }
 export interface Analytics {
+  errors: { total: ErrorCounts; products: ErrorCounts[] };
   trends: { total: Summary; daily: Period[]; hourly: Period[] };
   segments: Segments;
   quality: {
@@ -85,6 +86,24 @@ export interface Analytics {
 export interface Health { status: string; model_loaded: boolean }
 export interface ModelInfo { model_type: string; feature_count: number; best_iteration: number; threshold: number }
 export interface Prediction { fraud_probability: number; risk_score: number; threshold: number; is_fraud: boolean }
+export interface Explanation extends Prediction {
+  model_version: string;
+  base_value: number;
+  raw_score: number;
+  other_contributions: number;
+  contributions: { feature: string; shap_value: number }[];
+}
+export interface ErrorCounts {
+  product: string | null;
+  tp: number; tn: number; fp: number; fn: number;
+  false_positive_rate: number | null;
+  false_negative_rate: number | null;
+}
+export interface ValidationReport {
+  dataset: "validation"; rows: number; fraud: number; threshold: number;
+  pr_auc: number; roc_auc: number;
+  confusion_matrix: { tp: number; tn: number; fp: number; fn: number };
+}
 
 /** Files written by scripts/export_data.py. */
 export interface HoldoutMetrics {
@@ -109,6 +128,8 @@ export interface LocalExample {
   top_contributions_raw_score: { feature: string; shap_value: number }[];
 }
 export interface ExportFiles {
+  baseline_validation: ValidationReport;
+  logistic_validation: ValidationReport;
   source_quality: {
     dataset: string; total_records: number; missing_ids: number; duplicate_ids: number;
     total_columns: number; columns_with_missing: number; columns_above_50_percent: number;

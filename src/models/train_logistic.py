@@ -1,7 +1,6 @@
 
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
@@ -15,6 +14,10 @@ from sklearn.metrics import (
 )
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
+if __package__:
+    from .validation_report import save_validation
+else:
+    from validation_report import save_validation
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -55,8 +58,8 @@ def main():
     print("Validation rows:", X_val.shape[0])
 
     model = Pipeline([
-        ("imputer", SimpleImputer(strategy="median")),
-        ("scaler", StandardScaler()),
+        ("imputer", SimpleImputer(strategy="median", copy=False)),
+        ("scaler", StandardScaler(copy=False)),
         ("classifier", LogisticRegression(
             class_weight="balanced",
             max_iter=2000,
@@ -68,12 +71,10 @@ def main():
 
     print("\nTraining Logistic Regression...")
     model.fit(X_train, y_train)
-    print(
-    "Iterations used:",
-    model.named_steps["classifier"].n_iter_[0]
-)
+    print("Iterations used:", model.named_steps["classifier"].n_iter_[0])
     probabilities = model.predict_proba(X_val)[:, 1]
     predictions = (probabilities >= 0.5).astype(int)
+    save_validation("logistic", y_val, probabilities)
 
     print("\n=== LOGISTIC REGRESSION RESULTS ===")
     print("PR-AUC:", round(

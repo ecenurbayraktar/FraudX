@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, loadExport } from "./client";
 import type { Analytics } from "./types";
-import type { TransactionPage, TransactionDetail, AlertDetail, AlertPage, AlertStatus, ExportFiles, Health, ModelInfo, Overview, Prediction } from "./types";
+import type { TransactionPage, TransactionDetail, AlertDetail, AlertPage, AlertStatus, ExportFiles, Health, ModelInfo, Overview, Explanation } from "./types";
 import type { FeatureVector } from "@/utils/features";
 
 export const useHealth = () =>
@@ -68,7 +68,14 @@ export const usePredictionTemplate = () =>
     staleTime: Infinity,
   });
 
-export const predict = (features: FeatureVector) => api<Prediction>("/predict", { method: "POST", body: { features } });
+export const explain = (features: FeatureVector) => api<Explanation>("/explain", { method: "POST", body: { features } });
+
+export const useExplanation = (id: number, version: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ["explanation", id, version],
+    queryFn: ({ signal }) => api<Explanation>(`/transactions/${id}/explanation?model_version=${encodeURIComponent(version)}`, { signal }),
+    enabled, retry: false,
+  });
 
 export const useExport = <K extends keyof ExportFiles>(name: K) =>
   useQuery({ queryKey: ["export", name], queryFn: () => loadExport(name), staleTime: Infinity, retry: false });

@@ -1,6 +1,7 @@
 """HTTP integration tests with real LightGBM inference and isolated model files."""
 
 import json
+import math
 from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
@@ -81,6 +82,22 @@ def test_model_info(client, model):
         "best_iteration": model.best_iteration_,
         "threshold": probability(model, {"TransactionAmt": 200}),
     }
+
+
+def test_explain_matches_predict_and_reconciles(client, model):
+    features = dict.fromkeys(reversed(model.feature_name_), None)
+    features["TransactionAmt"] = 200
+    body = {"features": features}
+    result = client.post("/explain", json=body).json()
+    assert client.post("/predict", json=body).json().items() <= result.items()
+    assert result["is_fraud"] and result["contributions"][0]["feature"] == "TransactionAmt"
+    values = [row["shap_value"] for row in result["contributions"]]
+    assert 1 <= len(values) <= 10 and sorted(values, key=abs, reverse=True) == values
+    margin = result["base_value"] + sum(values) + result["other_contributions"]
+    assert margin == pytest.approx(result["raw_score"])
+    assert 1 / (1 + math.exp(-margin)) == pytest.approx(result["fraud_probability"])
+    invalid = {"features": {**features, "TransactionHour": 24}}
+    assert client.post("/explain", json=invalid).json() == client.post("/predict", json=invalid).json()
 
 
 @pytest.mark.parametrize(("method", "path", "allowed"), [
@@ -193,3 +210,12 @@ def test_local_validation_records():
         for row, score in zip(records, trained.predict_proba(frame)[:, 1], strict=True):
             result = api.post("/predict", json={"features": row})
             assert_prediction(result, float(score), metadata["threshold"])
+        explained = api.post("/explain", json={"features": records[0]}).json()
+        raw = trained.booster_.predict(frame.iloc[:1], pred_contrib=True, num_threads=1)[0]
+        order = np.argsort(-np.abs(raw[:-1]), kind="stable")
+        assert explained["base_value"] == pytest.approx(raw[-1])
+        assert [c["feature"] for c in explained["contributions"]] == [
+            trained.feature_name_[i] for i in order[:10] if raw[i] != 0
+        ]
+        assert explained["other_contributions"] == pytest.approx(raw[order[10:]].sum())
+        assert explained["fraud_probability"] == pytest.approx(trained.predict_proba(frame.iloc[:1])[0, 1])

@@ -1,6 +1,7 @@
 import { Lightbulb } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useExport } from "@/api/queries";
 import type { ExportFiles } from "@/api/types";
 import { ChartCard } from "@/components/charts/ChartCard";
@@ -84,6 +85,10 @@ export default function ExplainabilityPage() {
   const placeholder = <Skeleton className="h-[480px] rounded-card" />;
   return (
     <div className="space-y-5">
+      <p className="text-sm leading-relaxed text-ink-2">
+        For a live SHAP explanation, open a <Link className="font-semibold text-primary-ink underline" to="/transactions?risk=scored">scored transaction</Link> and select
+        {" "}<strong>Explain this score</strong>, or <Link className="font-semibold text-primary-ink underline" to="/prediction">score a new transaction</Link>.
+      </p>
       <DataState query={local} skeleton={placeholder}>{(examples) => <SHAPExplanationPanel examples={examples} bands={bands} />}</DataState>
       <DataState query={shap} skeleton={placeholder}>{(rows) => <DataState query={gain} skeleton={placeholder}>{(gains) => <GlobalImportance shap={rows} gain={gains} />}</DataState>}</DataState>
       {shap.data && (

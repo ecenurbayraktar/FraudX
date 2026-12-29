@@ -10,6 +10,7 @@ import { actualLabel, prediction } from "@/utils/records";
 import { RiskBadge, STATUS_LABEL } from "@/components/badges";
 import { DataState, Skeleton } from "@/components/DataState";
 import { RiskGauge } from "@/components/RiskGauge";
+import { StoredExplanation } from "@/components/LocalExplanation";
 import { Button } from "@/components/ui/button";
 import { inputClass, Segmented } from "@/components/ui/controls";
 import { formatAmount, formatDateTime, formatProbability, formatRelativeTime, shortVersion } from "@/utils/format";
@@ -80,9 +81,7 @@ function Detail({ alert }: { alert: AlertDetail }) {
       </div>
       <Facts facts={facts} />
       <Link className="block text-sm font-semibold text-primary-ink hover:underline" to={`/transactions?id=${alert.transaction_id}`}>View transaction and latest decision</Link>
-      <p className="rounded-tile bg-card-2 p-4 text-[13px] leading-relaxed text-ink-2">
-        The API does not return SHAP values for stored transactions. See <Link to="/explainability" className="font-semibold text-primary-ink underline">Explainable AI</Link> for what drives the model overall.
-      </p>
+      <StoredExplanation id={alert.transaction_id} version={alert.model_version} />
       <Review alert={alert} />
     </div>
   );
@@ -126,9 +125,12 @@ function TransactionInfo({ row }: { row: TransactionDetail }) {
           <RiskBadge level={row.risk_level} />
         </div>
       ) : <p className="rounded-tile bg-card-2 p-4 text-sm text-ink-2">No model has scored this transaction yet.</p>}
+      {row.is_fraud === false && row.is_flagged === true &&
+        <p className="rounded-tile bg-warn/15 p-4 text-sm font-semibold text-warn-ink">False alarm &middot; The model flagged a transaction labeled legitimate.</p>}
       {row.is_fraud === true && row.is_flagged === false &&
         <p className="rounded-tile bg-warn/15 p-4 text-sm font-semibold text-warn-ink">Missed fraud &middot; The latest score fell below the review threshold.</p>}
       <Facts facts={facts} />
+      {row.model_version && <StoredExplanation id={row.transaction_id} version={row.model_version} />}
       {row.alert_id !== null && row.alert_status && (
         <Button asChild className="w-full"><Link to={`/alerts?alert=${row.alert_id}`}>Review alert #{row.alert_id} &middot; {STATUS_LABEL[row.alert_status]}</Link></Button>
       )}

@@ -68,6 +68,45 @@ class Quality(BaseModel):
     matches_last_load: bool | None
 
 
+class ErrorCounts(BaseModel):
+    product: str | None
+    tp: int
+    tn: int
+    fp: int
+    fn: int
+    false_positive_rate: float | None
+    false_negative_rate: float | None
+
+
+class ErrorAnalysis(BaseModel):
+    total: ErrorCounts
+    products: list[ErrorCounts]
+
+
+@router.get("/errors")
+def errors() -> ErrorAnalysis:
+    """Only labeled and scored transactions, using the latest decision per ID."""
+    with warehouse() as db:
+        rows = db.execute(f"""
+            WITH counts AS (
+                SELECT CASE WHEN grouping(p.product_cd) = 0
+                            THEN coalesce(p.product_cd, 'Unknown') END AS product,
+                       count(*) FILTER (WHERE t.is_fraud = 1 AND s.is_flagged) AS tp,
+                       count(*) FILTER (WHERE t.is_fraud = 0 AND NOT s.is_flagged) AS tn,
+                       count(*) FILTER (WHERE t.is_fraud = 0 AND s.is_flagged) AS fp,
+                       count(*) FILTER (WHERE t.is_fraud = 1 AND NOT s.is_flagged) AS fn
+                FROM dw.fact_transaction t {LATEST}
+                JOIN dw.dim_product p ON p.product_key = t.product_key
+                WHERE t.is_fraud IS NOT NULL AND s.is_flagged IS NOT NULL
+                GROUP BY GROUPING SETS ((p.product_cd), ())
+            )
+            SELECT *, fp::float8 / nullif(fp + tn, 0) AS false_positive_rate,
+                      fn::float8 / nullif(fn + tp, 0) AS false_negative_rate
+            FROM counts ORDER BY product IS NOT NULL, fp + fn DESC, product
+        """).fetchall()
+    return ErrorAnalysis(total=rows[0], products=rows[1:])
+
+
 # All queries using these aggregates select labeled rows first. A null amount
 # remains unknown, including when none of the fraud cases has a recorded amount.
 MEASURES = """

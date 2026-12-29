@@ -5,6 +5,9 @@ import type { ExportFiles, SplitEvaluation } from "@/api/types";
 import { CurveChart } from "@/components/charts/CurveChart";
 import { ThresholdAnalysis } from "@/components/charts/ThresholdAnalysis";
 import { DataState, Skeleton } from "@/components/DataState";
+import { ErrorAnalysis } from "@/components/ErrorAnalysis";
+import { DataTable } from "@/components/charts/ChartCard";
+import { baselineValues } from "@/utils/comparison";
 import { ModelMetricCard } from "@/components/ModelMetricCard";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Segmented } from "@/components/ui/controls";
@@ -54,29 +57,27 @@ function recordedCounts(split: Split, evaluation: SplitEvaluation, holdout?: Exp
 }
 
 function Comparison({ evaluation, holdout, policies }: { evaluation: ExportFiles["evaluation"]; holdout?: ExportFiles["holdout_metrics"]; policies?: ExportFiles["threshold_policies"] }) {
-  const rows = (["validation", "holdout"] as const).map((split) => {
-    const counts = recordedCounts(split, evaluation[split], holdout, policies);
-    const r = counts && rates(counts);
-    return { split, values: [evaluation[split].pr_auc, evaluation[split].roc_auc, r?.precision, r?.recall, r?.f1] };
-  });
+  const logistic = useExport("logistic_validation");
+  const majority = useExport("baseline_validation");
+  const rows: (string | number)[][] = [];
+  const format = (values: (number | undefined)[]) => values.map((v) => v?.toFixed(4) ?? "Unavailable");
+  const missing: string[] = [];
+  for (const [name, report] of [["Majority class", majority.data], ["Logistic regression", logistic.data]] as const) {
+    const values = baselineValues(report, evaluation.validation);
+    if (values) rows.push([name, ...format(values)]);
+    else missing.push(name);
+  }
+  const counts = recordedCounts("validation", evaluation.validation, holdout, policies);
+  const result = counts && rates(counts);
+  rows.push(["LightGBM", ...format([evaluation.threshold, evaluation.validation.pr_auc,
+    evaluation.validation.roc_auc, result?.precision, result?.recall, result?.f1])]);
   return (
     <Card>
-      <CardHeader title="Model comparison" description="LightGBM is the model in service. The project also trains a Logistic Regression baseline, but its script prints results without saving them." />
-      <div className="overflow-x-auto">
-        <table className="tnum w-full min-w-[640px] text-sm">
-          <thead><tr className="border-b border-line text-right text-[13px] text-ink-2">{["Model", "Data", "PR-AUC", "ROC-AUC", "Precision", "Recall", "F1"].map((h, i) => <th key={h} scope="col" className={`px-3 py-3 font-semibold ${i < 2 ? "text-left" : ""}`}>{h}</th>)}</tr></thead>
-          <tbody>
-            {rows.map(({ split, values }) => (
-              <tr key={split} className="border-b border-line text-right">
-                <th scope="row" className="px-3 py-3.5 text-left font-semibold">LightGBM</th>
-                <td className="px-3 text-left capitalize">{split}</td>
-                {values.map((value, i) => <td key={i} className="px-3 font-semibold">{value?.toFixed(3) ?? "–"}</td>)}
-              </tr>
-            ))}
-            <tr><th scope="row" className="px-3 py-3.5 text-left font-semibold">Logistic Regression</th><td className="px-3 text-left">Validation</td><td colSpan={5} className="px-3 text-left text-ink-2 sm:text-right">Not recorded. Run <code className="rounded bg-card-2 px-1.5 py-0.5 text-xs">python -m src.models.train_logistic</code> to see it.</td></tr>
-          </tbody>
-        </table>
-      </div>
+      <CardHeader title="Model comparison" description={`Validation only. All models use the same ${formatCount(evaluation.validation.rows)} rows. LightGBM uses its selected threshold. Baselines use 0.5.`} />
+      <DataTable caption="Validation model comparison" columns={["Model", "Threshold", "PR-AUC", "ROC-AUC", "Precision", "Recall", "F1"]} rows={rows} />
+      <p className="mt-3 text-xs leading-relaxed text-ink-2">Precision is reported as zero for models that flag no transactions.</p>
+      {missing.length > 0 && !majority.isPending && !logistic.isPending &&
+        <p className="mt-3 text-sm text-ink-2">Missing or incompatible validation reports for {missing.join(", ")}. Run the baseline scripts and refresh the dashboard exports.</p>}
     </Card>
   );
 }
@@ -122,5 +123,10 @@ function Performance({ evaluation }: { evaluation: ExportFiles["evaluation"] }) 
 
 export default function PerformancePage() {
   const evaluation = useExport("evaluation");
-  return <DataState query={evaluation} skeleton={<div className="space-y-5"><Skeleton className="h-36 rounded-card" /><Skeleton className="h-96 rounded-card" /></div>}>{(data) => <Performance evaluation={data} />}</DataState>;
+  return (
+    <div className="space-y-5">
+      <DataState query={evaluation} skeleton={<div className="space-y-5"><Skeleton className="h-36 rounded-card" /><Skeleton className="h-96 rounded-card" /></div>}>{(data) => <Performance evaluation={data} />}</DataState>
+      <ErrorAnalysis />
+    </div>
+  );
 }

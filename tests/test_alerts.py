@@ -58,7 +58,7 @@ def test_invalid_patch(offline, payload):
 
 def test_warehouse_unavailable(offline):
     for path in ("/transactions", "/transactions/10", "/alerts", "/alerts/1", "/analytics/overview",
-                 "/analytics/trends", "/analytics/segments", "/analytics/quality"):
+                 "/analytics/trends", "/analytics/segments", "/analytics/quality", "/analytics/errors"):
         assert offline.get(path).status_code == 503
     assert offline.patch("/alerts/1", json={"status": "closed"}).status_code == 503
     assert offline.get("/health").status_code == 200
@@ -268,3 +268,55 @@ def test_no_labels_or_scores(warehouse_api):
     trends = warehouse_api.get("/analytics/trends").json()
     assert trends["daily"] == trends["hourly"] == []
     assert trends["total"]["fraud_rate"] is None and trends["total"]["transactions"] == 0
+
+
+def test_error_analysis_excludes_missing_labels_and_counts_each_id_once(warehouse_api):
+    result = warehouse_api.get("/analytics/errors").json()
+    assert result["total"] == dict(product=None, tp=0, tn=0, fp=1, fn=1,
+                                   false_positive_rate=1, false_negative_rate=1)
+    assert result["products"] == [{**result["total"], "product": "W"}]
+    with psycopg.connect(os.environ["FRAUDX_TEST_DATABASE_URL"]) as db:
+        db.execute("""
+            INSERT INTO dw.fact_risk_score
+                (transaction_id, model_version, fraud_probability, threshold, scored_at)
+            VALUES (10, 'new', 0.1, 0.7, now() + interval '1 day'),
+                   (30, 'new', 0.9, 0.7, now() + interval '1 day')
+        """)
+        db.execute("DELETE FROM dw.fact_risk_score WHERE transaction_id = 20")
+    total = warehouse_api.get("/analytics/errors").json()["total"]
+    assert total == dict(product=None, tp=0, tn=1, fp=0, fn=0,
+                         false_positive_rate=0, false_negative_rate=None)
+
+
+def test_stored_explanations_require_matching_features_and_scores(warehouse_api, monkeypatch, tmp_path):
+    import pandas as pd
+    from backend.app import explanations
+
+    # The fixture's inference stub accepts only this tiny model schema.
+    service = warehouse_api.app_state["service"]
+    monkeypatch.setattr(service, "feature_columns", ("TransactionAmt", "x"))
+    monkeypatch.setattr(service, "model_version", "v2", raising=False)
+    monkeypatch.setattr(service, "threshold", 0.7, raising=False)
+    monkeypatch.setattr(explanations, "HOLDOUT", tmp_path)
+    result = dict(fraud_probability=0.95, risk_score=95, is_fraud=True, threshold=0.7,
+                  model_version="v2", raw_score=2.94, base_value=0, other_contributions=0,
+                  contributions=[{"feature": "x", "shap_value": 2.94}])
+
+    def explain(features):
+        assert features == {"TransactionAmt": 10, "x": 3}
+        return result
+
+    monkeypatch.setattr(service, "explain", explain, raising=False)
+    route = "/transactions/10/explanation"
+    assert warehouse_api.get("/transactions/30/explanation").status_code == 404
+    assert warehouse_api.get(route + "?model_version=v1").status_code == 409
+    assert warehouse_api.get(route).status_code == 404
+    frame = pd.DataFrame([dict(TransactionID=10, TransactionDT=1, TransactionAmt=10, x=3, isFraud=0)])
+    frame.to_parquet(tmp_path / "part-0.parquet")
+    assert warehouse_api.get(route).json() == result
+    assert warehouse_api.get(route + "?model_version=v2").json() == result
+    result["fraud_probability"] = 0.8
+    assert warehouse_api.get(route).status_code == 409
+    frame.to_parquet(tmp_path / "part-1.parquet")
+    assert warehouse_api.get(route).status_code == 409
+    assert "Ambiguous" in warehouse_api.get(route).json()["detail"]

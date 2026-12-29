@@ -131,7 +131,7 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
     # Never echo submitted transaction values. Bound long lists of missing fields.
     errors = exc.errors()
     errors.sort(key=lambda error: error["type"] == "missing")
-    message = error_message if request.url.path.endswith("/predict") else review_error_message
+    message = error_message if request.url.path.endswith(("/predict", "/explain")) else review_error_message
     detail = [
         {"loc": error["loc"], "type": error["type"], "msg": message(error)}
         for error in errors[:MAX_ERRORS]

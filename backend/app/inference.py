@@ -10,6 +10,7 @@ import joblib
 import numpy as np
 import pandas as pd
 from lightgbm import LGBMClassifier
+from scipy.special import expit
 
 
 MODEL_DIR = Path(__file__).resolve().parents[2] / "artifacts" / "models"
@@ -64,8 +65,8 @@ class FraudInferenceService:
             "threshold": self.threshold,
         }
 
-    def predict(self, features: Mapping[str, Real | None]) -> dict:
-        """Score one named record. Null/NaN values are allowed, absent keys are not."""
+    def _frame(self, features: Mapping[str, Real | None]) -> pd.DataFrame:
+        """Use the same validation, precision and feature order for prediction and SHAP."""
         if not isinstance(features, Mapping):
             raise ValueError("Expected a mapping of feature names to values")
 
@@ -92,13 +93,41 @@ class FraudInferenceService:
                 row = np.asarray([values], dtype=np.float32)
         except (OverflowError, FloatingPointError) as exc:
             raise ValueError("Feature outside the float32 range") from exc
-        frame = pd.DataFrame(row, columns=self.feature_columns)
+        return pd.DataFrame(row, columns=self.feature_columns)
+
+    def predict(self, features: Mapping[str, Real | None]) -> dict:
+        return self._decision(self._frame(features))
+
+    def _decision(self, frame: pd.DataFrame) -> dict:
         probability = float(self._probabilities(frame, n_jobs=1)[0])
         return {
             "fraud_probability": probability,
             "risk_score": 100 * probability,
             "threshold": self.threshold,
             "is_fraud": probability >= self.threshold,
+        }
+
+    def explain(self, features: Mapping[str, Real | None]) -> dict:
+        """LightGBM TreeSHAP contributions sum to a raw margin, including the final bias."""
+        frame = self._frame(features)
+        decision = self._decision(frame)
+        contributions = np.asarray(self._model.booster_.predict(
+            frame, pred_contrib=True, num_threads=1, num_iteration=self._model.best_iteration_,
+        ))
+        if contributions.shape != (1, len(self.feature_columns) + 1) or not np.isfinite(contributions).all():
+            raise RuntimeError("Invalid LightGBM contributions")
+        values, base = contributions[0, :-1], float(contributions[0, -1])
+        margin = float(base + values.sum())
+        if abs(expit(margin) - decision["fraud_probability"]) > 1e-8:
+            raise RuntimeError("Explanation does not reproduce the prediction")
+        ranked = np.argsort(-np.abs(values), kind="stable")
+        return {
+            **decision, "model_version": self.model_version, "base_value": base,
+            "raw_score": margin, "other_contributions": float(values[ranked[10:]].sum()),
+            "contributions": [
+                {"feature": self.feature_columns[i], "shap_value": float(values[i])}
+                for i in ranked[:10] if values[i] != 0
+            ],
         }
 
     def predict_batch(self, frame: pd.DataFrame) -> np.ndarray:

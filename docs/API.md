@@ -111,6 +111,30 @@ The service preserves missing values and reorders features before prediction. Th
 
 `fraud_probability` is the classifier's positive-class output. `risk_score` equals 100 times that value. The API sets `is_fraud` to true when the **unrounded probability** meets or exceeds `threshold`. The flag suggests review. It does not block a payment.
 
+## Explain a decision
+
+`POST /explain` accepts the same JSON as `POST /predict`. It returns the original four prediction fields plus `model_version`, `base_value`, `raw_score`, `contributions` and `other_contributions`. The original prediction endpoint remains unchanged.
+
+LightGBM computes TreeSHAP on the ordered float32 record. The API returns up to ten nonzero effects ordered by absolute magnitude. Each entry contains a feature name and a signed `shap_value` in log-odds. The baseline, displayed effects and signed remainder sum to the raw margin. Applying the sigmoid recovers the fraud probability. The server verifies this before returning an explanation. These effects describe model behavior and do not establish causality.
+
+`GET /transactions/{id}/explanation` looks up the latest stored decision. Supply `?model_version=...` for an exact historical decision, as the alert drawer does. The server reads the ID and model inputs from the same encoded holdout partition. It checks version, threshold, amount, relative timestamp, probability and flag. Only the active model can explain a matching decision. No raw feature values are returned.
+
+| Status | Meaning |
+|---|---|
+| 404 | No matching score or encoded record |
+| 409 | Ambiguous ID, incompatible version, schema or decision mismatch |
+| 503 | Warehouse or encoded data could not be read |
+
+Compose mounts `data/processed/encoded/holdout` read-only. Rebuild the API after upgrading. Scoring new inputs works independently of the warehouse and encoded files.
+
+```powershell
+$base = "http://127.0.0.1:8001"
+$schema = Invoke-RestMethod "$base/openapi.json"
+$body = $schema.paths.'/explain'.post.requestBody.content.'application/json'.example | ConvertTo-Json -Depth 5
+$result = Invoke-RestMethod "$base/explain" -Method Post -ContentType application/json -Body $body
+$result.contributions | Format-Table
+```
+
 ## Browse transactions
 
 `GET /transactions` returns `items`, filtered `total`, `limit` and `offset`. Each warehouse transaction appears once. The most recent `scored_at` wins, with descending model version as the tie-breaker. Filters apply to that decision. Rows without a score have null prediction, score and model version. Test rows have a null actual label.
@@ -192,6 +216,10 @@ All three endpoints are read-only. The first two include only transactions with 
 | `GET /analytics/trends` | `total`, `daily` and `hourly`. Relative day uses whole 86,400-second intervals. Hours 0–23 combine observations across days. Only observed periods appear. An empty population returns empty arrays and a null rate. |
 | `GET /analytics/segments` | `product`, `device`, `payer_domain`, `amount` and `risk` each cover the labeled population once. Missing dimensions appear as Unknown. Amount bins start at 25, 50, 100, 250, 500, 1,000 and 2,500, inclusive. Risk follows the latest decision from the transaction explorer and includes unscored rows. |
 | `GET /analytics/quality` | `splits` covers both train and test with labeled, matched, duplicate and missing counts. `loads` contains up to five committed loads, newest first. `matches_last_load` compares current counts for each split with the last committed load and is null without history. Failed attempts leave no committed row. |
+
+### GET /analytics/errors
+
+The live error report includes only labeled transactions with a stored score, using the same latest-version rule as Transactions. The `total` and `products` entries provide TP, TN, FP, FN, false positive rate (FP divided by FP + TN) and false negative rate (FN divided by FN + TP). Rates with an empty denominator are null. Model Performance links each error category to the matching transaction filters. The live population may differ from an exported evaluation.
 
 ```powershell
 $base = "http://127.0.0.1:8001"

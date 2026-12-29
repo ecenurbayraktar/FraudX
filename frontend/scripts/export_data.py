@@ -66,6 +66,8 @@ def source_quality(path):
 
 
 REPORTS = {
+    "baseline_validation": (METRICS / "baseline_validation.json", read_json),
+    "logistic_validation": (METRICS / "logistic_validation.json", read_json),
     "holdout_metrics": (METRICS / "final_holdout_metrics.json", read_json),
     "threshold_policies": (METRICS / "threshold_policies.json", read_json),
     "shap_global": (METRICS / "shap_global_importance.csv", read_table),

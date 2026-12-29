@@ -67,11 +67,23 @@ There is no demonstration data. A result that cannot be loaded is shown as unava
 | Medium | 24.9 to 72.7 | Starts at the recorded "Recall >= 80%" policy |
 | Low | Below 24.9 | |
 
-The API returns only a flag and a score. The Medium level is a display choice made here.
+Medium is a display category. The model threshold determines whether a transaction is flagged.
 
-### Influence on a new prediction
+## Explain predictions and review errors
 
-The API returns no SHAP values for new predictions. The Fraud Prediction page instead scores the transaction again up to 14 times, each time with one value marked unknown, and shows how far the score moves. This is a sensitivity check, not SHAP, and the page says so.
+**Fraud Prediction** calls `POST /explain` once. The chart shows the five strongest local TreeSHAP contributions and can expand to ten. The baseline, displayed effects and remaining effects add up to the raw log-odds before rounding. A positive value pushes the prediction toward fraud.
+
+In **Transactions** or **Alerts**, select **Explain this score** to check a stored decision. This requires the matching model and encoded holdout files. An unavailable explanation leaves review tools usable. The two recorded validation examples remain available under **Explainable AI**.
+
+**Model Performance** compares validation metrics for the majority baseline, logistic regression and LightGBM. Baselines use a 0.5 threshold. LightGBM uses its validation-selected threshold. The separate live error panel groups the latest scored, labeled transactions by product. Click an error count to inspect the corresponding transactions.
+
+After preparing the model-ready data, generate the comparison reports from the repository root. Use a full export on first setup to generate the evaluation curves.
+
+```powershell
+python -m src.models.train_baseline
+python -m src.models.train_logistic
+python frontend/scripts/export_data.py --reports-only
+```
 
 ## Structure
 
@@ -95,7 +107,5 @@ Animation follows the device's reduced motion setting. Settings can override it.
 
 | Missing | Effect in the dashboard |
 | --- | --- |
-| SHAP for stored or new transactions | Only the two recorded examples have SHAP values |
-| Saved Logistic Regression results | Shown as "Not recorded", because the script only prints them |
 | A setting for the threshold | Threshold analysis is a what-if view and changes nothing |
 | Accounts and sign-in | Anyone who can open the dashboard can change alerts, so keep it on a trusted network |

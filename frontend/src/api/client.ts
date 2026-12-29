@@ -29,7 +29,8 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   if (response.ok) return response.json() as Promise<T>;
   const payload = await response.json().catch(() => null);
   const detail = payload?.detail;
-  if (response.status === 503) throw new ApiError("The data warehouse is unavailable.", 503);
+  if (response.status === 503) throw new ApiError(
+    detail === "Encoded holdout features are unavailable." ? detail : "The data warehouse is unavailable.", 503);
   if (response.status === 422 && Array.isArray(detail)) {
     const first = detail[0];
     throw new ApiError(`${first?.loc?.at(-1) ?? "Request"}: ${first?.msg ?? "invalid value"}`, 422);

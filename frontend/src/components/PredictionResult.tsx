@@ -1,72 +1,18 @@
-import { useQuery } from "@tanstack/react-query";
 import { FlaskConical, LoaderCircle } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef } from "react";
-import { predict, useExport } from "@/api/queries";
-import type { Prediction } from "@/api/types";
+import type { Explanation } from "@/api/types";
 import { AnimatedGradientOrb } from "@/components/AnimatedGradientOrb";
 import { RiskBadge } from "@/components/badges";
-import { ContributionChart } from "@/components/charts/ContributionChart";
-import { DataState, Skeleton } from "@/components/DataState";
+import { LocalExplanation } from "@/components/LocalExplanation";
 import { RiskGauge } from "@/components/RiskGauge";
-import { Card, CardHeader } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { usePreferences } from "@/state/preferences";
 import { useRiskBands } from "@/state/useRiskBands";
-import { withDerived, type FeatureVector } from "@/utils/features";
 import { formatProbability } from "@/utils/format";
 import { riskLevel } from "@/utils/risk";
 
-export interface Scored { id: number; features: FeatureVector; prediction: Prediction; edited: string[] }
-
-const CHECKS = 14;
-
-/** Rescore with one feature marked unknown at a time. Uses only the existing /predict endpoint. */
-async function measureInfluence({ features, prediction }: Scored, candidates: string[]) {
-  const results: { feature: string; value: number }[] = [];
-  for (let i = 0; i < candidates.length; i += 4) {
-    results.push(...await Promise.all(candidates.slice(i, i + 4).map(async (feature) => {
-      const without = await predict(withDerived({ ...features, [feature]: null }));
-      return { feature, value: prediction.risk_score - without.risk_score };
-    })));
-  }
-  return results.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
-}
-
-function Influence({ scored }: { scored: Scored }) {
-  const shap = useExport("shap_global");
-  const checks = useQuery({
-    queryKey: ["influence", scored.id],
-    enabled: !shap.isPending,
-    staleTime: Infinity,
-    queryFn: () => {
-      const order = [...scored.edited, ...(shap.data ?? []).map((row) => row.feature)];
-      const candidates = [...new Set(order)].filter((name) => name !== "TransactionAmt_log" && scored.features[name] != null).slice(0, CHECKS);
-      return measureInfluence(scored, candidates);
-    },
-  });
-  return (
-    <Card>
-      <CardHeader title="What influenced this score" description="Each row rescored the transaction with that one value marked unknown. The number is the difference in score points." />
-      <DataState query={checks} skeleton={<Skeleton className="h-72" />}>
-        {(items) => {
-          const moved = items.filter((item) => Math.abs(item.value) >= 0.005).slice(0, 8);
-          const lead = moved[0];
-          return (
-            <>
-              <p className="mb-5 rounded-tile bg-card-2 p-4 text-sm leading-relaxed">
-                {lead
-                  ? <>The largest effect came from <strong>{lead.feature}</strong>. Its value {lead.value > 0 ? "raised" : "lowered"} the score by <strong>{Math.abs(lead.value).toFixed(2)} points</strong> compared with leaving it unknown.</>
-                  : "None of the checked values moved the score by a visible amount."}
-              </p>
-              {lead && <ContributionChart items={moved} />}
-              <p className="mt-5 text-xs leading-relaxed text-ink-2">Checked {items.length} features: the ones you changed, then the model's strongest overall. This is a sensitivity check, not SHAP. The API does not return SHAP values for new predictions, and effects do not add up to the score.</p>
-            </>
-          );
-        }}
-      </DataState>
-    </Card>
-  );
-}
+export interface Scored { id: number; prediction: Explanation }
 
 export function PredictionResult({ scored, pending, stale }: { scored: Scored | null; pending: boolean; stale: boolean }) {
   const bands = useRiskBands();
@@ -114,10 +60,10 @@ export function PredictionResult({ scored, pending, stale }: { scored: Scored | 
           </motion.div>
         </AnimatePresence>
       </section>
-      {scored && !pending ? <Influence key={scored.id} scored={scored} /> : (
+      {scored && !pending ? <Card><LocalExplanation key={scored.id} result={scored.prediction} /></Card> : (
         <Card className="flex gap-4">
           <FlaskConical aria-hidden className="size-5 shrink-0 text-primary-ink" />
-          <p className="text-[13px] leading-relaxed text-ink-2">After scoring, FraudX tests which inputs moved the result and shows them here.</p>
+          <p className="text-[13px] leading-relaxed text-ink-2">Score a transaction to see which features raised or lowered its prediction.</p>
         </Card>
       )}
     </div>

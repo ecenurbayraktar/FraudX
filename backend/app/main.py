@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from .alerts import router as alert_router
 from .analytics import router as analytics_router
+from .explanations import router as explanation_router
 from .inference import FraudInferenceService
 from .transactions import router as transaction_router
 from .validation import PredictionRequest, build_feature_model, validation_error_handler
@@ -42,14 +43,15 @@ async def lifespan(app: FastAPI):
     properties["features"] = feature_model.model_json_schema()
     # Keep the runnable Swagger example in sync with the trained feature names.
     features = {name: 100.0 if name == "TransactionAmt" else 0.0 for name in service.feature_columns}
-    body = schema["paths"]["/predict"]["post"]["requestBody"]
-    body["content"]["application/json"]["example"] = {"features": features}
+    for path in ("/predict", "/explain"):
+        body = schema["paths"][path]["post"]["requestBody"]
+        body["content"]["application/json"]["example"] = {"features": features}
     yield {"service": service, "feature_model": feature_model}
 
 
 app = FastAPI(
     title="FraudX Fraud Detection API",
-    version="0.4.0",
+    version="0.5.0",
     description="Score transactions, review stored alerts and monitor warehouse metrics.",
     lifespan=lifespan,
 )
@@ -58,6 +60,7 @@ app = FastAPI(
 app.add_exception_handler(RequestValidationError, validation_error_handler)
 app.include_router(alert_router)
 app.include_router(analytics_router)
+app.include_router(explanation_router)
 app.include_router(transaction_router)
 
 
