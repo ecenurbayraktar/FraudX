@@ -2,7 +2,7 @@
 
 FraudX scores financial transactions with LightGBM and gives analysts a queue of alerts to review. The prediction API accepts **412 named features** for one transaction. A separate batch job scores the temporal holdout, saves the results in PostgreSQL and opens alerts for transactions that reach the decision threshold.
 
-**Stage 11.3** · [Dashboard setup](frontend/README.md) · [Explain a decision](docs/API.md#explain-a-decision) · [Explore fraud and data quality](docs/API.md#fraud-analytics-and-data-quality) · [Browse transactions](docs/API.md#browse-transactions) · [Scoring results](#holdout-results) · [Review alerts](docs/API.md#review-stored-alerts) · [Run with Docker](#fraud-detection-api-with-docker-compose)
+**Stage 12** · [Testing and CI](#12--testing-and-ci) · [Dashboard setup](frontend/README.md) · [Explain a decision](docs/API.md#explain-a-decision) · [Explore fraud and data quality](docs/API.md#fraud-analytics-and-data-quality) · [Browse transactions](docs/API.md#browse-transactions) · [Scoring results](#holdout-results) · [Review alerts](docs/API.md#review-stored-alerts) · [Run with Docker](#fraud-detection-api-with-docker-compose)
 
 | Method | Endpoint | Result |
 |---|---|---|
@@ -77,7 +77,8 @@ Inference runs independently of PostgreSQL. The dashboard reads warehouse record
 | 11.1 — Transaction management | Implemented | All transactions, missed fraud, score details and a separate alert queue |
 | 11.2 — Fraud Analytics and Data Insights | Implemented | Labeled fraud trends, segment comparisons, source checks and load reconciliation |
 | 11.3 — Advanced explainability | Implemented | Local TreeSHAP for predictions and stored scores, validation comparison and error review |
-| Deployment | Planned | Continuous integration and deployment |
+| 12 — Testing and CI | Implemented | PostgreSQL integration tests, Docker Compose, Playwright and automated dashboard builds |
+| 13 — Deployment | Planned | Deployment and portfolio documentation |
 
 ## 01 — Project setup
 
@@ -403,6 +404,41 @@ Invoke-RestMethod http://127.0.0.1:8001/health
 Open [Swagger UI](http://127.0.0.1:8001/docs) and execute the synthetic example under `POST /predict`. Set `FRAUDX_API_PORT` in `.env` to change the host port. The container listens on port 8000.
 
 Use `docker compose logs --tail 50 api` for startup errors, `docker compose restart api` after replacing both model files and `docker compose stop api` to stop only the API. Use `docker compose up -d --build --wait postgres api` for both services. Once the warehouse has scores, follow the [alert review examples](docs/API.md#review-stored-alerts).
+
+### Run the dashboard with Compose
+
+After the model and warehouse are ready, start all three services from the repository root.
+
+```powershell
+docker compose up -d --build --wait postgres api frontend
+docker compose ps
+Invoke-RestMethod http://127.0.0.1:8080/api/health
+```
+
+Open [the dashboard](http://127.0.0.1:8080). Change `FRAUDX_WEB_PORT` in `.env` to use another host port. Nginx serves the built React app and proxies `/api/` to FastAPI on the Compose network. The [optional dashboard exports](frontend/README.md#where-the-numbers-come-from) are mounted read-only from `frontend/public/data/`. Refresh them without rebuilding the image. Keep the services on loopback because alert review has no authentication.
+
+## 12 — Testing and CI
+
+[GitHub Actions](.github/workflows/ci.yml) runs on pushes, pull requests and manual dispatch. The backend job tests against PostgreSQL 17. The frontend job runs ESLint, Vitest and the TypeScript/Vite build, then keeps the static dashboard for seven days. Once both jobs pass, Playwright exercises the built images through Nginx. The workflow does not deploy a public service.
+
+For a clean checkout use Python 3.11 in a fresh virtual environment, Node.js 24 and Docker Compose v2 with `--wait` support. Run from the repository root. No Kaggle files, trained model or local `.env` are required.
+
+```powershell
+python -m pip install -r requirements-ci.txt
+python -m pytest -q -rs
+cd frontend
+npm ci
+npm run lint
+npm test
+npm run build
+npx playwright install chromium
+cd ..
+python -m scripts.check_stack
+```
+
+Pytest reports skips for missing local model or SHAP artifacts. To enable its database tests, set `FRAUDX_TEST_DATABASE_URL` to an empty, disposable database named `fraudx_test` as in CI. Never use the application warehouse for these tests.
+
+The [stack check](scripts/check_stack.py) creates its own Compose project with dynamic loopback ports, a temporary volume and synthetic LightGBM and Parquet fixtures. It applies the warehouse DDL and runs batch scoring. Browser tests cover transaction filters, stored and new explanations, alert updates, analytics, load reconciliation and mobile error review. The runner removes its test services and volume even if an assertion fails. To use an installed Chrome browser, set `FRAUDX_BROWSER_CHANNEL=chrome` instead of installing Chromium.
 
 ## Dataset and usage restrictions
 

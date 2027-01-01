@@ -59,6 +59,8 @@ def test_shap_importance_csv():
 @pytest.mark.parametrize("filename", ["shap_local_examples.json", "xai_summary.json"])
 def test_xai_json_is_valid(filename):
     path = METRICS / filename
+    if filename == "shap_local_examples.json" and not path.exists():
+        pytest.skip("Optional local validation examples are excluded from Git")
     assert path.is_file(), f"Missing report: {path}"
     with path.open(encoding="utf-8") as f:
         data = json.load(f)

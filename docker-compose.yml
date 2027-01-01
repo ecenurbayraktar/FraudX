@@ -1,4 +1,14 @@
 services:
+  frontend:
+    build: ./frontend
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${FRAUDX_WEB_PORT:-8080}:8080"
+    volumes:
+      - ${FRAUDX_REPORTS_DIR:-./frontend/public/data}:/usr/share/nginx/html/data:ro
+
   api:
     build: ./backend
     environment:
@@ -7,9 +17,9 @@ services:
     ports:
       - "127.0.0.1:${FRAUDX_API_PORT:-8001}:8000"
     volumes:
-      - ./data/processed/encoded/holdout:/app/data/processed/encoded/holdout:ro
+      - ${FRAUDX_HOLDOUT_DIR:-./data/processed/encoded/holdout}:/app/data/processed/encoded/holdout:ro
       - type: bind
-        source: ./artifacts/models
+        source: ${FRAUDX_MODEL_DIR:-./artifacts/models}
         target: /app/artifacts/models
         read_only: true
         bind:
@@ -33,5 +43,5 @@ services:
       retries: 6
 volumes:
   fraudx_pgdata:
-    name: fraudx_pgdata
+    name: ${FRAUDX_VOLUME_NAME:-fraudx_pgdata}
     external: ${FRAUDX_EXTERNAL_VOLUME:-false}

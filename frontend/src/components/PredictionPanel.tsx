@@ -1,6 +1,7 @@
 import { Braces, Plus, RotateCcw, ScanSearch } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { useExport } from "@/api/queries";
+import type { ExportFiles } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { inputClass, Switch } from "@/components/ui/controls";
@@ -79,10 +80,15 @@ function CategoryField({ name, label, mapping, value, onChange }: { name: string
   );
 }
 
-interface Props { template: FeatureVector; pending: boolean; onChange: () => void; onSubmit: (features: FeatureVector) => void }
+interface Props {
+  template: FeatureVector;
+  mappings: ExportFiles["frequency_mappings"] | undefined;
+  pending: boolean;
+  onChange: () => void;
+  onSubmit: (features: FeatureVector) => void;
+}
 
-export function PredictionPanel({ template, pending, onChange, onSubmit }: Props) {
-  const mappings = useExport("frequency_mappings");
+export function PredictionPanel({ template, mappings, pending, onChange, onSubmit }: Props) {
   const shap = useExport("shap_global");
   const [features, setFeatures] = useState(template);
   const [extra, setExtra] = useState<string[]>([]);
@@ -137,8 +143,8 @@ export function PredictionPanel({ template, pending, onChange, onSubmit }: Props
           <div className="grid gap-4 sm:grid-cols-2">
             {field("TransactionAmt", "Amount", "Its logarithm is filled in for you")}
             {field("TransactionHour", "Hour of day", "0 to 23, relative to the dataset")}
-            {CATEGORIES.map(([name, label]) => mappings.data?.[name]
-              ? <CategoryField key={name} name={`${name}_freq`} label={label} mapping={mappings.data[name]} value={features[`${name}_freq`]} onChange={(value) => set(`${name}_freq`, value)} />
+            {CATEGORIES.map(([name, label]) => mappings?.[name]
+              ? <CategoryField key={name} name={`${name}_freq`} label={label} mapping={mappings[name]} value={features[`${name}_freq`]} onChange={(value) => set(`${name}_freq`, value)} />
               : field(`${name}_freq`, label, "Training frequency from 0 to 1"))}
           </div>
           <div className="mt-5 grid gap-3 sm:grid-cols-2">

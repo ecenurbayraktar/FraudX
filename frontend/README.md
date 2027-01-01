@@ -4,6 +4,10 @@ React, TypeScript and Vite interface for the FraudX API. It covers alert review,
 
 ## Start it
 
+For the built app, follow [Run the dashboard with Compose](../README.md#run-the-dashboard-with-compose) and open <http://127.0.0.1:8080>. The image excludes local reports. For a clean checkout without the dataset, use the [isolated browser tests](../README.md#12--testing-and-ci).
+
+### Local development
+
 You need Node.js (developed on 24), the FraudX API with a scored warehouse, and the Python environment from the [main README](../README.md).
 
 From the repository root, in PowerShell:

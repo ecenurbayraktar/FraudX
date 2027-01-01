@@ -27,7 +27,7 @@ export default function PredictionPage() {
     <DataState query={template} skeleton={skeleton}>
       {(features) => (
         <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-          <PredictionPanel template={features} pending={scoring.isPending} onChange={() => setStale(true)} onSubmit={(input) => scoring.mutate(input)} />
+          <PredictionPanel template={features} mappings={mappings.data} pending={scoring.isPending} onChange={() => setStale(true)} onSubmit={(input) => scoring.mutate(input)} />
           <PredictionResult scored={scored} pending={scoring.isPending} stale={stale} />
         </div>
       )}

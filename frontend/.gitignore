@@ -5,3 +5,5 @@ dist
 
 # Written by scripts/export_data.py from local model and report files.
 public/data/
+test-results/
+playwright-report/
